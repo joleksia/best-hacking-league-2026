@@ -3,7 +3,7 @@ FROM python:3.13-slim-trixie
 
 # copy app to image's '/app'
 WORKDIR /app
-COPY . . 
+COPY . .
 
 # pull 'requirements.txt' dependencies
 RUN python3 -m venv venv && pip install -r requirements.txt
@@ -17,4 +17,4 @@ RUN python3 -m lacznik setup
 RUN python3 -m lacznik install-acp
 
 # run 'lacznik'
-ENTRYPOINT [ "sh", "-c", "python3 -m lacznik serve" ]
+CMD [ "sh", "-c", "python3 -m lacznik serve" ]

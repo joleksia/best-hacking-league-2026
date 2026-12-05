@@ -46,6 +46,8 @@ run : rm
 		--detach \
 		--name $(TARGET) \
 		--publish $(PORT):$(PORT) \
+		--volume "$(MK_ROOT)/data:/app/data" \
+		--volume "$(MK_ROOT)/.env:/app/.env:ro" \
 		$(IMAGE)
 	docker ps
 
