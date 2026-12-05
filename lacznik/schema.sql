@@ -377,6 +377,40 @@ CREATE TABLE IF NOT EXISTS proposals (
 );
 CREATE INDEX IF NOT EXISTS idx_proposals_status ON proposals(status);
 
+-- Decision trace: one row per AI request and its ordered steps (see lacznik/ai/trace.py).
+CREATE TABLE IF NOT EXISTS ai_runs (
+    run_id      TEXT PRIMARY KEY,
+    ts          TEXT NOT NULL,
+    finished_at TEXT,
+    source      TEXT NOT NULL,         -- chat | acp | autopilot | rules
+    actor_id    INTEGER REFERENCES people(id),
+    actor_label TEXT,
+    project_id  INTEGER REFERENCES projects(id),
+    request     TEXT NOT NULL,
+    agents      TEXT,                  -- JSON list
+    language    TEXT,
+    mode        TEXT,                  -- ai | rules
+    answer      TEXT,
+    digest      TEXT,                  -- SHA-256 of the steps; copied into the hash-chained log
+    log_id      INTEGER REFERENCES log(id)
+);
+CREATE INDEX IF NOT EXISTS idx_ai_runs_ts ON ai_runs(ts);
+
+CREATE TABLE IF NOT EXISTS ai_steps (
+    id          INTEGER PRIMARY KEY,
+    run_id      TEXT NOT NULL REFERENCES ai_runs(run_id),
+    seq         INTEGER NOT NULL,
+    ts          TEXT NOT NULL,
+    agent       TEXT,
+    kind        TEXT NOT NULL,         -- route | thought | read | proposal | verify | revise | decision | answer | mode
+    tool        TEXT,
+    proposal_id INTEGER,
+    model       TEXT,
+    content     TEXT NOT NULL          -- JSON
+);
+CREATE INDEX IF NOT EXISTS idx_ai_steps_run ON ai_steps(run_id, seq);
+CREATE INDEX IF NOT EXISTS idx_proposals_run ON proposals(run_id);
+
 CREATE TABLE IF NOT EXISTS reports (
     id          INTEGER PRIMARY KEY,
     project_id  INTEGER NOT NULL REFERENCES projects(id),

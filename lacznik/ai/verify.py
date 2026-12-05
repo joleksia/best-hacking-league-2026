@@ -47,8 +47,9 @@ def _payload(request: str, proposals: list[dict]) -> str:
 
 def _review_one(role: str, request: str, proposals: list[dict]) -> list[dict]:
     if not llm.available(role):
+        why = llm.unavailable_reason(role)
         return [{"id": p["id"], "verifier": role, "model": None, "verdict": "unavailable",
-                 "reason": "model not reachable"} for p in proposals]
+                 "reason": why[:300]} for p in proposals]
     try:
         c = llm.chat(role, [{"role": "system", "content": SYSTEM},
                             {"role": "user", "content": _payload(request, proposals)}],

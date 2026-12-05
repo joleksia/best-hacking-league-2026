@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}{{ _('ai_log') }} · {{ run.run_id }}{% endblock %}
+{% block content %}
+<div class="row between"><h1>{{ _('ai_log') }} · <span class="mono">{{ run.run_id }}</span></h1>
+  <span class="row"><a class="btn sec sm" href="/ai/runs">← {{ _('ai_log') }}</a><a class="btn sec sm" href="/ai/runs/{{ run.run_id }}.json">⬇ {{ _('tr_download') }}</a></span></div>
+{% set ig = run.integrity %}
+<div class="card">
+  {% if ig.state == 'ok' and ig.anchored %}<div class="integrity-ok">{{ _('tr_ok', log=ig.log_id, h=ig.digest[:12]) }}</div>
+  {% elif ig.state == 'ok' %}<div class="integrity-ok">{{ _('tr_ok_unanchored') }}</div>
+  {% elif ig.state == 'bad' %}<div class="integrity-bad">{{ _('tr_bad') }}</div>
+  {% else %}<div class="muted">{{ _('tr_open') }}</div>{% endif %}
+  <p style="margin:.5rem 0 .2rem"><b>{{ _('tr_request') }}:</b> {{ run.request }}</p>
+  <div class="muted" style="font-size:.8rem">{{ run.actor_label or 'system' }} · {{ run.ts|lt }} · {{ run.source }}{% if run.mode %} · {{ run.mode }}{% endif %}{% if run.agents_list %} · {{ run.agents_list|join(', ') }}{% endif %}</div>
+</div>
+<div class="card">
+<ol class="trace">
+{% for s in run.steps %}{% set d = s.data %}
+<li class="tr tr-{{ s.kind }}"{% if s.kind == 'proposal' and s.proposal_id %} id="p{{ s.proposal_id }}"{% endif %}>
+  <div class="row between"><span><span class="badge">{{ _('tr_' ~ s.kind) }}</span>{% if s.agent %} <b>{{ s.agent }}</b>{% endif %}{% if s.tool %} · <span class="mono">{{ s.tool }}</span>{% endif %}{% if s.proposal_id %} · #{{ s.proposal_id }}{% endif %}</span>
+    <small class="muted">{{ s.ts|lt('%H:%M:%S') }}{% if s.model %} · {{ s.model }}{% endif %}</small></div>
+  {% if s.kind == 'route' %}
+    <div>→ <b>{{ d.agents|join(', ') }}</b> ({{ d.language }}) · {{ _('tr_m_' ~ d.method) }}{% if d.reason %} — {{ d.reason }}{% endif %}</div>
+  {% elif s.kind == 'thought' %}
+    {% if d.text %}<div class="pre">{{ d.text }}</div>{% endif %}
+    {% if d.hidden_reasoning %}<details><summary>{{ _('tr_hidden') }}</summary><div class="pre">{{ d.hidden_reasoning }}</div></details>{% endif %}
+  {% elif s.kind == 'read' %}
+    <details><summary>{{ _('tr_args') }}: <span class="mono">{{ d.args|pj(0) }}</span> → {{ _('tr_result') }}</summary><div class="pre mono">{{ d.result }}</div></details>
+  {% elif s.kind == 'proposal' %}
+    <div><b>{{ d.summary }}</b> · {{ _('risk') }}: {{ _('risk_' ~ d.risk) }}</div>
+    <div><i>{{ _('tr_reason') }}:</i> {{ d.reason or '—' }}</div>
+    {% if d.guard %}<div style="color:var(--red)">⛔ {{ d.guard|join('; ') }}</div>{% endif %}
+    <details><summary>{{ _('tr_args') }}</summary><div class="pre mono">{{ d.args|pj }}</div></details>
+  {% elif s.kind == 'verify' %}
+    <div class="verdicts">{% for v in d.verdicts %}<span class="verdict {{ v.verdict }}">{{ v.verifier }}{% if v.model %} ({{ v.model }}){% endif %}: {{ _('vd_' ~ v.verdict) }}{% if v.reason %} — {{ v.reason }}{% endif %}</span>{% endfor %}</div>
+    <details><summary>{{ _('tr_facts') }}</summary><div class="pre mono">{{ d.facts|pj }}</div></details>
+  {% elif s.kind == 'revise' %}
+    <div class="pre">{{ d.feedback }}</div>
+  {% elif s.kind == 'decision' %}
+    <div>{{ _(d.rule, mode=_('aut_' ~ (d.autonomy or 'auto')), risk=_('risk_' ~ (d.risk or 'medium'))) }}</div>
+    {% if d.guard %}<div style="color:var(--red)">⛔ {{ d.guard|join('; ') }}</div>{% endif %}
+  {% elif s.kind == 'mode' %}
+    <div>{{ d.reason }}</div>
+  {% elif s.kind == 'error' %}
+    <div style="color:var(--red)">{{ d.error }}</div>
+  {% elif s.kind == 'answer' %}
+    <div class="pre">{{ d.text }}</div>
+  {% endif %}
+</li>
+{% endfor %}
+</ol>
+</div>
+<div class="card">
+  <h2>{{ _('tr_status_now') }}</h2>
+  {% for p in props %}{{ m.proposal_card(p, _, True) }}{% else %}<div class="empty">—</div>{% endfor %}
+</div>
+{% endblock %}

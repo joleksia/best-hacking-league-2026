@@ -7,6 +7,7 @@ the map, the assistant chat and notification polling.
 from __future__ import annotations
 
 import io
+import json
 import logging
 import secrets
 import threading
@@ -24,7 +25,7 @@ from fastapi.templating import Jinja2Templates
 
 from .. import __version__, config, db, logbook
 from ..__main__ import _lan_ips
-from ..ai import agents, autopilot, llm, proposals, reporter
+from ..ai import agents, autopilot, llm, proposals, reporter, trace
 from ..i18n import LANG_NAMES, local, t
 from ..services import ServiceError
 from ..services import fatigue as fat
@@ -41,6 +42,8 @@ WEB_DIR = config.PACKAGE_DIR / "web"
 templates = Jinja2Templates(directory=str(WEB_DIR / "templates"))
 templates.env.filters["lt"] = lambda v, fmt="%d.%m %H:%M": local(v, fmt)
 templates.env.filters["n"] = lambda v: inv._fmt(float(v)) if v is not None else "—"
+templates.env.filters["pj"] = lambda v, indent=1: json.dumps(v, ensure_ascii=False, default=str,
+                                                             indent=indent or None)
 DEMO = config.env("LACZNIK_DEMO", "1") == "1"
 _loop: autopilot.Loop | None = None
 
@@ -762,9 +765,61 @@ def api_assistant_poll(rid: str, after: int = 0, user=Depends(current_user)):
 
 @app.get("/approvals", response_class=HTMLResponse)
 def approvals_page(request: Request, user=Depends(staff_user), conn=Depends(get_conn)):
-    return render(request, "approvals.html", {"pending": proposals.listing(conn, status="pending"),
+    plans = proposals.pending_plans(conn)
+    return render(request, "approvals.html", {"plans": plans,
+                                              "pending_total": sum(len(g["items"]) for g in plans),
                                               "history": [p for p in proposals.listing(conn, limit=60)
                                                           if p["status"] != "pending"]}, user, conn)
+
+
+@app.post("/plans/{run_id}/approve")
+def plan_approve(request: Request, run_id: str, ids: list[int] = Form(default=[]), user=Depends(staff_user),
+                 conn=Depends(get_conn)):
+    """One decision for a whole request: ticked steps run (each guarded again), unticked ones are rejected."""
+    lang = user["ui_lang"]
+    waiting = [p["id"] for p in proposals.listing(conn, status="pending", run_id=run_id, limit=300)]
+    chosen = [i for i in ids if i in waiting]
+    if not chosen:
+        return back(request, t("msg_plan_none", lang), "err")
+    res = proposals.approve_many(conn, chosen, user, lang)
+    skipped = [i for i in waiting if i not in chosen]
+    for i in skipped:
+        proposals.reject(conn, i, user, t("btn_reject", lang) + " (plan)", lang)
+    ok = sum(1 for r in res if r.get("status") == "executed")
+    bad = [f"#{r['id']}: {r.get('error') or '; '.join(r.get('guard_list') or []) or r['status']}"
+           for r in res if r.get("status") != "executed"]
+    msg = t("msg_plan_done", lang, ok=ok, n=len(res), extra=(" " + "; ".join(bad)) if bad else "")
+    if skipped:
+        msg += " " + t("msg_plan_rejected", lang, n=len(skipped))
+    return back(request, msg, "ok" if not bad else "err")
+
+
+@app.post("/plans/{run_id}/reject")
+def plan_reject(request: Request, run_id: str, user=Depends(staff_user), conn=Depends(get_conn)):
+    n = proposals.reject_plan(conn, run_id, user, t("btn_reject_plan", user["ui_lang"]), user["ui_lang"])
+    return back(request, t("msg_plan_rejected", user["ui_lang"], n=n))
+
+
+@app.get("/ai/runs", response_class=HTMLResponse)
+def ai_runs_page(request: Request, user=Depends(staff_user), conn=Depends(get_conn)):
+    return render(request, "ai_runs.html", {"runs": trace.listing(conn)}, user, conn)
+
+
+@app.get("/ai/runs/{run_id}.json")
+def ai_run_json(run_id: str, user=Depends(staff_user), conn=Depends(get_conn)):
+    data = trace.export(conn, run_id)
+    if not data:
+        return JSONResponse({"error": "unknown run"}, status_code=404)
+    return JSONResponse(data, headers={"Content-Disposition": f'attachment; filename="ai-run-{run_id}.json"'})
+
+
+@app.get("/ai/runs/{run_id}", response_class=HTMLResponse)
+def ai_run_page(request: Request, run_id: str, user=Depends(staff_user), conn=Depends(get_conn)):
+    run = trace.get_run(conn, run_id)
+    if not run:
+        return HTMLResponse("unknown run", status_code=404)
+    props = sorted(proposals.listing(conn, run_id=run_id, limit=200), key=lambda p: p["id"])
+    return render(request, "ai_run.html", {"run": run, "props": props}, user, conn)
 
 
 @app.post("/proposals/{pid}/approve")

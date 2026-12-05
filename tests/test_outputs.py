@@ -179,3 +179,34 @@ def test_acp_agent_over_stdio(db_path, conn):
     assert any("Miejsca" in t or "Sites" in t for t in cl.text)
     assert cl.asked and "Anna Kowalska" in cl.asked[0]
     assert db.scalar(conn, "SELECT status FROM proposals WHERE id = ?", (p["id"],)) == "executed"
+
+
+def test_plan_page_one_decision_and_trace_page(client, db_path, monkeypatch):
+    import json as _json
+
+    from lacznik.ai import agents, llm, proposals
+    from .conftest import FakeLLM, staff, tool_call
+    conn = db.connect(db_path)
+    monkeypatch.setattr(llm, "available", lambda role: role == "planner")
+    script = [lambda m: llm.Completion("Plan.", [
+        tool_call("create_task", {"title": "Pożar The Tide — poszukiwania", "severity": 5, "reason": "fire"}),
+        tool_call("create_task", {"title": "Dostawa wody i apteczek do The Tide", "severity": 4, "reason": "supplies"},
+                  "c2")], "fake", 1), lambda m: llm.Completion("Gotowe.", [], "fake", 1)]
+    monkeypatch.setattr(llm, "chat", FakeLLM(script, router=("operations",)))
+    res = agents.run(conn, "Fire at The Tide, 8 missing, send water", staff(conn))
+    ids = sorted(p["id"] for p in res["proposals"])
+    _login(client, "Ewa Zielińska")
+    page = client.get("/approvals").text
+    assert f'action="/plans/{res["run_id"]}/approve"' in page and page.count('name="ids"') == 2
+    trace_page = client.get(f"/ai/runs/{res['run_id']}")
+    assert trace_page.status_code == 200 and "Fire at The Tide" in trace_page.text
+    data = client.get(f"/ai/runs/{res['run_id']}.json").json()
+    assert {s["kind"] for s in data["steps"]} >= {"route", "proposal", "verify", "decision", "answer"}
+    assert client.get("/ai/runs").status_code == 200
+    # approve only the first step: it runs, the unticked one is rejected, nothing is left waiting
+    r = client.post(f"/plans/{res['run_id']}/approve", data={"ids": [str(ids[0])]}, follow_redirects=False)
+    assert r.status_code == 303
+    status = {p["id"]: p["status"] for p in proposals.listing(conn, run_id=res["run_id"])}
+    assert status == {ids[0]: "executed", ids[1]: "rejected"}, status
+    assert _json.loads(db.row(conn, "SELECT verdicts FROM proposals WHERE id = ?", (ids[0],))["verdicts"])
+    conn.close()

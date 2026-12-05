@@ -23,6 +23,7 @@ from ..services import ServiceError
 from ..services.people import SYSTEM_ACTOR
 from . import verify
 from .tools import REGISTRY, ToolContext
+from .trace import maybe_step
 
 RISK_ALLOWED = {"manual": set(), "assisted": {"low"}, "auto": {"low", "medium"}}
 
@@ -77,6 +78,10 @@ def create(ctx: ToolContext, tool_name: str, args: dict, rationale: str, source:
             "risk": risk, "dedupe_key": _dedupe_key(tool_name, args), "guard": db.dumps(violations),
             "status": "blocked" if violations else "draft",
         })
+    maybe_step(ctx.trace, "proposal", {"args": args, "reason": rationale or "", "summary": str(summary)[:400],
+                                       "risk": risk, "guard": violations,
+                                       "status": "blocked" if violations else "draft"},
+               agent=source, tool=tool_name, proposal_id=pid)
     return get(ctx.conn, pid)
 
 
@@ -86,6 +91,8 @@ def get(conn: sqlite3.Connection, pid: int) -> dict | None:
         p["args_obj"] = json.loads(p["args"])
         p["guard_list"] = json.loads(p["guard"] or "[]")
         p["verdict_list"] = json.loads(p["verdicts"] or "[]")
+        p["has_trace"] = bool(p["run_id"]) and bool(
+            db.scalar(conn, "SELECT 1 FROM ai_runs WHERE run_id = ?", (p["run_id"],)))
     return p
 
 
@@ -112,25 +119,35 @@ def verify_all(ctx: ToolContext, proposals: list[dict]) -> None:
         for p in drafts:
             p["verdict_list"] = results.get(p["id"], [])
             ctx.conn.execute("UPDATE proposals SET verdicts = ? WHERE id = ?", (db.dumps(p["verdict_list"]), p["id"]))
+    for p in drafts:
+        maybe_step(ctx.trace, "verify", {"facts": p.get("facts") or {}, "verdicts": p["verdict_list"]},
+                   agent=p["source"], tool=p["tool"], proposal_id=p["id"])
 
 
-def decide(conn: sqlite3.Connection, p: dict) -> str:
-    """'execute' | 'pending' | 'rejected' | 'blocked' for a guarded, verified proposal."""
+def decide_explained(conn: sqlite3.Connection, p: dict) -> tuple[str, str]:
+    """('execute' | 'pending' | 'rejected' | 'blocked', rule code) for a guarded, verified proposal.
+    The rule code (dr_*) is shown in the decision trace so a human can see which rule decided."""
     if p["guard_list"]:
-        return "blocked"
+        return "blocked", "dr_guard"
     mode = autonomy(conn)
     c = verify.tally(p["verdict_list"])
     if c["reject"] >= 2:
-        return "rejected"
+        return "rejected", "dr_both_reject"
     if c["reject"] or c["uncertain"]:
-        return "pending"
+        return "pending", "dr_doubt"
     allowed = p["risk"] in RISK_ALLOWED[mode]
     if c["approve"] >= 2:
-        return "execute" if allowed else "pending"
+        return ("execute", "dr_verified") if allowed else ("pending", "dr_risk_needs_human")
     # verifiers unavailable (offline): only deterministic rule proposals may run, same risk limits
     if p["source"] == "rules" and c["answered"] == 0:
-        return "execute" if allowed else "pending"
-    return "pending"
+        return ("execute", "dr_rules_offline") if allowed else ("pending", "dr_risk_needs_human")
+    if c["approve"] == 1 and c["answered"] == 1:
+        return "pending", "dr_one_verifier"
+    return "pending", "dr_no_verifiers"
+
+
+def decide(conn: sqlite3.Connection, p: dict) -> str:
+    return decide_explained(conn, p)[0]
 
 
 def _exec_actor(p: dict, human: dict | None) -> dict:
@@ -183,6 +200,10 @@ def settle(ctx: ToolContext, proposals: list[dict]) -> list[dict]:
     out = []
     for p in proposals:
         if p["status"] != "draft":
+            if p["status"] == "blocked":
+                maybe_step(ctx.trace, "decision", {"decision": "blocked", "rule": "dr_guard",
+                                                   "guard": p["guard_list"]},
+                           agent=p["source"], tool=p["tool"], proposal_id=p["id"])
             if p["status"] == "blocked" and not p.get("log_id"):
                 log_id = logbook.add(ctx.conn, "ai", f"Propozycja #{p['id']} ({p['tool']}) zablokowana przez reguły: "
                                                      f"{'; '.join(p['guard_list'])}", project_id=ctx.project_id)
@@ -190,7 +211,10 @@ def settle(ctx: ToolContext, proposals: list[dict]) -> list[dict]:
                     db.update(ctx.conn, "proposals", p["id"], {"log_id": log_id})
             out.append(get(ctx.conn, p["id"]))
             continue
-        d = decide(ctx.conn, p)
+        d, rule = decide_explained(ctx.conn, p)
+        maybe_step(ctx.trace, "decision", {"decision": d, "rule": rule, "autonomy": autonomy(ctx.conn),
+                                           "risk": p["risk"], "votes": verify.tally(p["verdict_list"])},
+                   agent=p["source"], tool=p["tool"], proposal_id=p["id"])
         if d == "execute":
             out.append(execute(ctx, p))
             continue
@@ -212,7 +236,9 @@ def approve(conn: sqlite3.Connection, pid: int, human: dict, lang: str = "pl") -
         raise ServiceError(t("err_proposal_closed", lang))
     if human.get("role") not in ("admin", "staff") or human.get("is_ai"):
         raise ServiceError(t("err_forbidden", lang))
-    project_id = db.scalar(conn, "SELECT id FROM projects WHERE status = 'active' ORDER BY id LIMIT 1")
+    project_id = (db.scalar(conn, "SELECT project_id FROM ai_runs WHERE run_id = ?", (p["run_id"],))
+                  if p["run_id"] else None) or \
+        db.scalar(conn, "SELECT id FROM projects WHERE status = 'active' ORDER BY id LIMIT 1")
     ctx = ToolContext(conn=conn, actor=human, lang=lang, project_id=project_id, run_id=p["run_id"] or "",
                       source="chat")
     return execute(ctx, p, human=human)
@@ -231,3 +257,42 @@ def reject(conn: sqlite3.Connection, pid: int, human: dict, reason: str = "", la
                                             "decided_at": db.ts(), "log_id": log_id,
                                             "result": db.dumps({"reason": reason})})
     return get(conn, pid)
+
+
+def pending_plans(conn: sqlite3.Connection) -> list[dict]:
+    """Pending proposals grouped by the request that produced them, so one request = one decision."""
+    groups: dict[str, dict] = {}
+    for p in sorted(listing(conn, status="pending", limit=300), key=lambda x: x["id"]):
+        key = p["run_id"] or f"single-{p['id']}"
+        if key not in groups:
+            run = db.row(conn, "SELECT * FROM ai_runs WHERE run_id = ?", (p["run_id"],)) if p["run_id"] else None
+            groups[key] = {"key": key, "run_id": p["run_id"], "has_trace": bool(run),
+                           "request": (run or {}).get("request") or p["summary"],
+                           "actor": (run or {}).get("actor_label") or "", "ts": (run or {}).get("ts") or p["ts"],
+                           "source": (run or {}).get("source") or p["source"], "items": []}
+        groups[key]["items"].append(p)
+    for g in groups.values():
+        # the same "verifier unavailable" note on every step is noise: show it once per plan
+        vs = [v for p in g["items"] for v in p["verdict_list"]]
+        down = bool(vs) and all(v["verdict"] == "unavailable" for v in vs) and all(p["verdict_list"] for p in g["items"])
+        g["verifiers_down"] = sorted({f"{v['verifier']}: {v['reason']}" for v in vs}) if down else []
+    return sorted(groups.values(), key=lambda g: g["ts"], reverse=True)
+
+
+def approve_many(conn: sqlite3.Connection, ids: list[int], human: dict, lang: str = "pl") -> list[dict]:
+    """Approve several pending proposals in creation order; each one is guarded again when it runs."""
+    out = []
+    for pid in sorted(set(int(i) for i in ids)):
+        try:
+            out.append(approve(conn, pid, human, lang))
+        except ServiceError as e:
+            out.append({"id": pid, "status": "skipped", "error": str(e)})
+    return out
+
+
+def reject_plan(conn: sqlite3.Connection, run_id: str, human: dict, reason: str = "", lang: str = "pl") -> int:
+    n = 0
+    for p in listing(conn, status="pending", run_id=run_id, limit=300):
+        reject(conn, p["id"], human, reason, lang)
+        n += 1
+    return n

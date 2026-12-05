@@ -27,7 +27,7 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script>window.AST = {{ {'thinking': _('thinking'), 'route': _('ev_route'), 'tool': _('ev_tool'), 'verify': _('ev_verify'),
+<script>window.AST = {{ {'thinking': _('thinking'), 'why': _('tr_show'), 'staff': is_staff, 'route': _('ev_route'), 'tool': _('ev_tool'), 'verify': _('ev_verify'),
   'revise': _('ev_revise'), 'rules': _('ai_rules'), 'approve': _('btn_approve'), 'reject': _('btn_reject'),
   'error': _('error')}|tojson }};</script>
 <script src="/static/js/assistant.js"></script>

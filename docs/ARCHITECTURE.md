@@ -68,18 +68,29 @@ the destination site, then deadline.
 | Module | Role |
 |---|---|
 | `ai/llm.py` | OpenAI-compatible client, provider presets, failover chains per role, cool-down of failing models, text tool-call parsing for local models, `doctor()` |
-| `ai/tools.py` | 17 read tools and 11 write tools. Read tools return computed facts (redacted person views). Write tools are proposals with a deterministic guard, a human-readable description and a fresh-facts function for verifiers |
+| `ai/tools.py` | 17 read tools and 12 write tools. Read tools return computed facts (redacted person views). Write tools are proposals with a deterministic guard, a human-readable description and a fresh-facts function for verifiers |
 | `ai/agents.py` | Router (JSON) → domain agents (tool loop, max 6 steps) → verification → one revision round → policy → answer with code-generated outcome lines |
 | `ai/verify.py` | Two verifier roles in parallel, strict JSON verdicts approve/reject/uncertain |
 | `ai/proposals.py` | Lifecycle, de-duplication, autonomy policy, execution (guard re-run at execution time), human approve/reject |
 | `ai/rules.py` | Deterministic planner (fatigue swaps/relief, reservations, urgent assignments, training for skill gaps, overflow suggestions) and the rule-mode chat answer |
 | `ai/reporter.py` | Report summary: snapshot entry → model sentences with citations → code checks (unknown ids, numbers not in cited entries) → verifier check; deterministic fallback |
 | `ai/autopilot.py` | Background cycle: alerts → notifications → agents (or rules) → proposals; backup every 30 min |
+| `ai/trace.py` | Decision trace: `ai_runs` + ordered `ai_steps` (route, thought, read, proposal, verify, revise, decision, answer, mode, error); SHA-256 of a run with proposals is stored in the hash-chained log; `check()` recomputes it |
 
 **Autonomy policy.** `manual`: nothing runs without a human. `assisted`: low-risk actions run when both verifiers
 approve. `auto` (demo default): low- and medium-risk actions run when both verifiers approve; high risk (opening a
 site) always waits. One rejection or an "uncertain" verdict → waits for a human; two rejections → rejected. With
 no verifier reachable, only deterministic rule proposals may run (same risk limits); model proposals wait.
+
+**Plans.** Pending proposals are grouped by `run_id` (one request). `POST /plans/{run_id}/approve` executes the
+ticked ids in creation order (guard re-run for each) and rejects the unticked ones; `POST /plans/{run_id}/reject`
+rejects all. A request may create at most `MAX_PROPOSALS_PER_RUN` proposals (autopilot: 3×); further write calls
+return an error to the agent asking it to combine needs.
+
+**Decision rules (codes stored in the trace):** `dr_guard` blocked by code rules · `dr_both_reject` · `dr_doubt`
+(one reject or uncertain → human) · `dr_verified` (2 approvals, risk allowed → executed) · `dr_risk_needs_human` ·
+`dr_rules_offline` (rule-planner proposal, no models) · `dr_one_verifier` · `dr_no_verifiers` (model proposal,
+no verifier answered → human).
 
 **Risk levels:** low — notifications, status updates. Medium — task and shift assignments, swaps, relief orders,
 reservations, new tasks, trainings, occupancy transcription. High — opening a shelter site.

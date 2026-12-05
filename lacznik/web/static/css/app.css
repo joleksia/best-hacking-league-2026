@@ -194,3 +194,18 @@ details > summary { cursor: pointer; font-weight: 650; color: var(--blue); margi
 .tree ul { list-style: none; padding-left: 1.1rem; border-left: 2px solid var(--line); margin: .3rem 0 .6rem .3rem; }
 .tree li { margin: .3rem 0; }
 .score { font-variant-numeric: tabular-nums; font-weight: 700; }
+
+/* plans (one request = one decision) and the AI decision trace */
+.plan { border: 1px solid var(--line); border-radius: 10px; padding: .7rem .8rem; margin-bottom: .9rem; background: #f8fafc; }
+.plan-head { margin-bottom: .2rem; }
+.plan-step { display: flex; gap: .55rem; align-items: flex-start; cursor: pointer; margin-top: .45rem; }
+.plan-step input { margin-top: .85rem; width: 1.1rem; height: 1.1rem; flex: none; }
+.plan-step .proposal { flex: 1; margin-bottom: 0; }
+.trace { list-style: none; padding: 0; margin: 0; }
+.trace .tr { border-left: 3px solid var(--line); padding: .45rem .7rem; margin: 0 0 .5rem .3rem; }
+.trace .tr-route, .trace .tr-answer { border-left-color: var(--blue); }
+.trace .tr-proposal { border-left-color: var(--amber); } .trace .tr-verify { border-left-color: #7c5cff; }
+.trace .tr-decision { border-left-color: var(--green); } .trace .tr-error, .trace .tr-mode { border-left-color: var(--red); }
+.trace .pre { white-space: pre-wrap; word-break: break-word; font-size: .85rem; max-height: 22rem; overflow: auto; background: #f6f8fb; border-radius: 6px; padding: .4rem .55rem; margin-top: .3rem; }
+.trace :target { background: var(--amber-bg); }
+.integrity-ok { color: var(--green); font-weight: 650; } .integrity-bad { color: var(--red); font-weight: 700; }

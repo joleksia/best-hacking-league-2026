@@ -43,6 +43,7 @@ class ToolContext:
     source: str = "chat"          # chat | acp | autopilot | rules
     request_text: str = ""
     evidence: list[dict] = field(default_factory=list)
+    trace: Any = None             # trace.Trace recording why each proposal was made
 
 
 @dataclass

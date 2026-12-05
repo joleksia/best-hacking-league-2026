@@ -19,7 +19,7 @@ import threading
 import time
 import uuid
 
-from .. import config, db, logbook
+from .. import config, db
 from ..i18n import t
 from ..services import notify
 from ..services import projects as prj
@@ -27,6 +27,7 @@ from ..services import situation
 from ..services.people import SYSTEM_ACTOR
 from . import agents, llm, proposals, rules
 from .tools import ToolContext
+from .trace import Trace
 
 log = logging.getLogger("lacznik.autopilot")
 _lock = threading.Lock()
@@ -104,13 +105,23 @@ def cycle(conn: sqlite3.Connection, force: bool = False) -> dict:
                         "notified": notified}
             except Exception as e:  # never let a model problem stop the rules
                 log.exception("autopilot AI run failed, falling back to rules: %s", e)
+        run_id = "rules-" + uuid.uuid4().hex[:8]
+        tr = None
+        if fresh:
+            tr = Trace(conn, run_id, source="rules", actor=SYSTEM_ACTOR, project_id=project_id,
+                       request="Autopilot (rule planner, no models). Alerts: " +
+                               "; ".join(situation.render(a, config.DEFAULT_LANG) for a in alerts[:15]))
+            tr.step("mode", {"mode": "rules", "reason": "rule mode chosen in settings"
+                             if db.get_setting(conn, "ai_mode", "auto") == "rules"
+                             else llm.unavailable_reason("planner")})
         ctx = ToolContext(conn=conn, actor=SYSTEM_ACTOR, lang=config.DEFAULT_LANG, project_id=project_id,
-                          run_id="rules-" + uuid.uuid4().hex[:8], source="rules", request_text="rule planner")
+                          run_id=run_id, source="rules", request_text="rule planner", trace=tr)
         made = [proposals.create(ctx, s["tool"], s["args"], s["rationale"], "rules") for s in fresh]
         settled = proposals.settle(ctx, made)
-        if settled:
-            logbook.add(conn, "ai", f"Autopilot (reguły, bez modeli): {len(settled)} propozycji, wykonano "
-                                    f"{sum(1 for p in settled if p['status'] == 'executed')}.", project_id=project_id)
+        if tr is not None:
+            executed = sum(1 for p in settled if p["status"] == "executed")
+            tr.finish(answer=f"Autopilot (reguły, bez modeli): {len(settled)} propozycji, wykonano {executed}.",
+                      mode="rules", agents=["rules"], language=config.DEFAULT_LANG)
         return {"mode": "rules", "proposals": len(settled), "alerts": len(alerts), "notified": notified,
                 "executed": sum(1 for p in settled if p["status"] == "executed")}
     finally:

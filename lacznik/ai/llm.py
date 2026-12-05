@@ -61,6 +61,7 @@ class ModelSpec:
     api_key: str
     headers: dict[str, str] = field(default_factory=dict)
     local: bool = False
+    fallback: str = ""            # "" | "default" | "planner": added because nothing configured was usable
 
     @property
     def label(self) -> str:
@@ -105,14 +106,30 @@ def parse_spec(text: str) -> ModelSpec | None:
     return ModelSpec(provider, model.strip(), base.rstrip("/"), key, dict(p.get("headers", {})), bool(p.get("local")))
 
 
+def _parse_chain(raw: str) -> list[ModelSpec]:
+    return [s for s in (parse_spec(part) for part in raw.split(",")) if s is not None]
+
+
 def chain(role: str) -> list[ModelSpec]:
     env_name = ROLE_ENV.get(role, "")
     raw = os.environ.get(env_name, "")
     if not raw and role == "reporter":
         raw = os.environ.get("LLM_PLANNER", "") or DEFAULT_CHAINS["planner"]
-    raw = raw or DEFAULT_CHAINS.get(role, "")
-    specs = [parse_spec(part) for part in raw.split(",")]
-    return [s for s in specs if s is not None]
+    specs = _parse_chain(raw or DEFAULT_CHAINS.get(role, ""))
+    if role in ("verifier_1", "verifier_2") and not any(s.configured for s in specs):
+        # e.g. only a Z.ai key while .env names OpenRouter verifiers: borrow the default chain's
+        # configured models, then (last resort) the planner's models, instead of verifying nothing
+        seen = {s.label for s in specs}
+        extra = [s for s in _parse_chain(DEFAULT_CHAINS[role]) if s.configured and s.label not in seen]
+        for s in extra:
+            s.fallback = "default"
+        if not extra:
+            planner = _parse_chain(os.environ.get("LLM_PLANNER", "") or DEFAULT_CHAINS["planner"])
+            extra = [s for s in planner if s.configured and s.label not in seen]
+            for s in extra:
+                s.fallback = "planner"
+        specs += extra
+    return specs
 
 
 # ---------------------------------------------------------------- health tracking
@@ -153,10 +170,25 @@ def available(role: str) -> bool:
     return any(_usable(s) for s in chain(role))
 
 
+def unavailable_reason(role: str) -> str:
+    """Why no model of the role can be used right now (shown in the UI and the decision trace)."""
+    parts = []
+    for s in chain(role):
+        if not s.configured:
+            need = PROVIDERS[s.provider].get("key_env") or PROVIDERS[s.provider].get("base_env") or "base URL"
+            parts.append(f"{s.label}: {need} not set")
+        elif _force_offline and not s.local:
+            parts.append(f"{s.label}: offline switch is on")
+        elif _down_until.get(s.label, 0) > time.time():
+            err = (_last.get(s.label) or {}).get("error") or "failed recently"
+            parts.append(f"{s.label}: {err[:140]}")
+    return "; ".join(parts) or f"no model configured for {role}"
+
+
 def status() -> dict:
     out = {}
     for role in ("planner", "verifier_1", "verifier_2", "reporter"):
-        out[role] = [{"model": s.label, "configured": s.configured, "local": s.local,
+        out[role] = [{"model": s.label, "configured": s.configured, "local": s.local, "fallback": s.fallback,
                       "usable": _usable(s), "last": _last.get(s.label)} for s in chain(role)]
     out["force_offline"] = _force_offline
     return out
@@ -340,6 +372,8 @@ def doctor() -> dict:
         report[role] = []
         for spec in chain(role):
             entry: dict[str, Any] = {"model": spec.label, "configured": spec.configured}
+            if spec.fallback:
+                entry["fallback"] = spec.fallback
             if not spec.configured:
                 entry["result"] = "missing API key or base URL"
             elif spec.label in seen:

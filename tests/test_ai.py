@@ -248,3 +248,106 @@ def test_fire_report_creates_task_and_calls_out_volunteers(conn, online, monkeyp
     for row in db.rows(conn, "SELECT person_id FROM shift_assignments WHERE shift_id = ?", (sh["id"],)):
         assert fat.fatigue(conn, row["person_id"])["level"] != "red"  # nobody exhausted was called
     assert logbook.verify_chain(conn)["ok"]
+
+
+# ---------------------------------------------------------------- decision trace, plans, fallbacks
+def test_trace_records_why_and_is_signed_in_the_black_box(conn, online, monkeypatch):
+    from lacznik.ai import trace
+    monkeypatch.setattr(llm, "chat", FakeLLM(_swap_script(conn)))
+    res = agents.run(conn, "Kto jest zmęczony?", staff(conn))
+    run = trace.get_run(conn, res["run_id"])
+    kinds = [s["kind"] for s in run["steps"]]
+    for k in ("route", "read", "proposal", "verify", "decision", "answer"):
+        assert k in kinds, (k, kinds)
+    prop = next(s for s in run["steps"] if s["kind"] == "proposal")
+    assert prop["tool"] == "swap_shift" and "12 h" in prop["data"]["reason"]
+    assert next(s for s in run["steps"] if s["kind"] == "decision")["data"]["rule"] == "dr_verified"
+    assert run["integrity"]["state"] == "ok" and run["integrity"]["anchored"]
+    entry = db.row(conn, "SELECT text, data FROM log WHERE id = ?", (run["log_id"],))
+    assert res["run_id"] in entry["text"] and run["digest"] in entry["data"]
+    # changing a stored step afterwards is detected
+    conn.execute("UPDATE ai_steps SET content = '{\"reason\": \"edited\"}' WHERE run_id = ? AND kind = 'proposal'",
+                 (res["run_id"],))
+    conn.commit()
+    assert trace.get_run(conn, res["run_id"])["integrity"]["state"] == "bad"
+
+
+def _incident_script():
+    task = {"title": "Pożar The Tide — poszukiwanie 8 zaginionych", "severity": 5, "people_affected": 89,
+            "description": "~8 zaginionych (niepotwierdzone)", "reason": "user reported missing people after a fire"}
+    supplies = {"title": "Dostawa dla The Tide", "severity": 4, "people_affected": 89,
+                "description": "woda 30 l; 50 kanapek; 5-10 apteczek; 20 baterii AA", "reason": "items requested"}
+    call = {"title": "Poszukiwania w gruzach", "count": 5, "location": "The Tide", "starts_in_hours": 0,
+            "duration_h": 4, "reason": "user needs min 5 volunteers"}
+    return [lambda m: llm.Completion("Tworzę zadania.", [tool_call("create_task", task),
+                                                          tool_call("create_task", supplies, "c2")], "fake", 1),
+            lambda m: llm.Completion("Zadania zaproponowane.", [], "fake", 1),
+            lambda m: llm.Completion("", [tool_call("call_out_volunteers", call, "c3")], "fake", 1),
+            lambda m: llm.Completion("Wzywam ludzi.", [], "fake", 1)]
+
+
+def test_verifiers_unavailable_gives_one_plan_and_explains_why(conn, monkeypatch):
+    monkeypatch.setattr(llm, "available", lambda role: role == "planner")
+    monkeypatch.setattr(llm, "chat", FakeLLM(_incident_script(), router=("operations", "people")))
+    res = agents.run(conn, "Pożar w The Tide, brakuje 8 osób, potrzebujemy 5 wolontariuszy i zapasów", staff(conn))
+    assert {p["status"] for p in res["proposals"]} == {"pending"}
+    v = res["proposals"][0]["verdicts"][0]
+    assert v["verdict"] == "unavailable" and "OPENROUTER_API_KEY not set" in v["reason"]
+    plans = proposals.pending_plans(conn)
+    assert len(plans) == 1 and len(plans[0]["items"]) == 3 and plans[0]["run_id"] == res["run_id"]
+    from lacznik.ai import trace
+    rules_used = {s["data"]["rule"] for s in trace.get_run(conn, res["run_id"])["steps"] if s["kind"] == "decision"}
+    assert rules_used == {"dr_no_verifiers"}
+    # one human decision: two steps approved, the third rejected
+    ids = sorted(p["id"] for p in plans[0]["items"])
+    done = proposals.approve_many(conn, ids[:2], staff(conn))
+    assert [d["status"] for d in done] == ["executed", "executed"]
+    proposals.reject_plan(conn, res["run_id"], staff(conn), "not needed")
+    assert proposals.pending_plans(conn) == []
+    assert logbook.verify_chain(conn)["ok"]
+
+
+def test_proposals_per_request_are_capped(conn, online, monkeypatch):
+    from lacznik import config
+    monkeypatch.setattr(config, "MAX_PROPOSALS_PER_RUN", 2)
+    calls = [tool_call("create_task", {"title": f"Dostawa pozycji numer {i}", "severity": 3, "reason": "item"},
+                       f"c{i}") for i in range(5)]
+    script = [lambda m: llm.Completion("", calls, "fake", 1), lambda m: llm.Completion("Gotowe.", [], "fake", 1)]
+    monkeypatch.setattr(llm, "chat", FakeLLM(script, router=("operations",)))
+    res = agents.run(conn, "dostarcz 5 rzeczy", staff(conn))
+    assert len(res["proposals"]) == 2
+    from lacznik.ai import trace
+    errors = [s for s in trace.get_run(conn, res["run_id"])["steps"] if s["kind"] == "error"]
+    assert len(errors) == 3 and "limit of 2 proposals" in errors[0]["data"]["error"]
+
+
+def test_verifiers_fall_back_to_zai_models_without_openrouter_key(monkeypatch):
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.setenv("ZAI_API_KEY", "test-key")
+    monkeypatch.setenv("LLM_VERIFIER_1", "openrouter:qwen/qwen3.8-27b")
+    monkeypatch.setenv("LLM_VERIFIER_2", "openrouter:deepseek/deepseek-v4.1-flash")
+    monkeypatch.setenv("LLM_PLANNER", "zai:glm-5.2")
+    v1, v2 = llm.chain("verifier_1"), llm.chain("verifier_2")
+    assert [s.label for s in v1] == ["openrouter:qwen/qwen3.8-27b", "zai:glm-4.7"] and v1[1].fallback == "default"
+    assert [s.label for s in v2] == ["openrouter:deepseek/deepseek-v4.1-flash", "zai:glm-5.1"]
+    assert llm.available("verifier_1") and llm.available("verifier_2")
+    # a local-only setup borrows the planner model as the last resort
+    monkeypatch.delenv("ZAI_API_KEY")
+    monkeypatch.setenv("LLM_PLANNER", "ollama:qwen3.5:9b")
+    v1 = llm.chain("verifier_1")
+    assert v1[-1].label == "ollama:qwen3.5:9b" and v1[-1].fallback == "planner"
+    # an explicitly configured verifier is never replaced
+    monkeypatch.setenv("LLM_VERIFIER_1", "ollama:gemma4:12b")
+    assert [s.label for s in llm.chain("verifier_1")] == ["ollama:gemma4:12b"]
+
+
+def test_old_pending_proposals_without_trace_are_still_grouped(conn, monkeypatch):
+    monkeypatch.setattr(llm, "available", lambda role: role == "planner")
+    monkeypatch.setattr(llm, "chat", FakeLLM(_incident_script(), router=("operations", "people")))
+    res = agents.run(conn, "Pożar w The Tide", staff(conn))
+    conn.execute("DELETE FROM ai_steps WHERE run_id = ?", (res["run_id"],))
+    conn.execute("DELETE FROM ai_runs WHERE run_id = ?", (res["run_id"],))   # like proposals made before traces
+    conn.commit()
+    plans = proposals.pending_plans(conn)
+    assert len(plans) == 1 and plans[0]["run_id"] == res["run_id"] and not plans[0]["has_trace"]
+    assert len(plans[0]["items"]) == 3

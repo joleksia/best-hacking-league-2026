@@ -125,6 +125,14 @@ T: dict[str, tuple[str, str, str, str]] = {
                      "Call-out: “{title}” — assigned {n} of {need}: {names}.",
                      "Виклик: «{title}» — призначено {n} з {need}: {names}.",
                      "Вызов: «{title}» — назначено {n} из {need}: {names}."),
+    "log_ai_run": ("Przebieg AI {run} [{source}]: „{request}” → propozycje: {n} (wykonane {done}, czekają {wait}, "
+                   "zablokowane {blocked}, odrzucone {rejected}). Ślad decyzji SHA-256 {h}…",
+                   "AI run {run} [{source}]: “{request}” → proposals: {n} (executed {done}, waiting {wait}, "
+                   "blocked {blocked}, rejected {rejected}). Decision trace SHA-256 {h}…",
+                   "Запуск ШІ {run} [{source}]: «{request}» → пропозиції: {n} (виконано {done}, чекають {wait}, "
+                   "заблоковано {blocked}, відхилено {rejected}). Слід рішень SHA-256 {h}…",
+                   "Запуск ИИ {run} [{source}]: «{request}» → предложения: {n} (выполнено {done}, ждут {wait}, "
+                   "заблокировано {blocked}, отклонено {rejected}). След решений SHA-256 {h}…"),
     "log_relieved": ("{name} zwolniony(a) ze służby. Powód: {reason}.", "{name} relieved from duty. Reason: {reason}.",
                      "{name} звільнено з чергування. Причина: {reason}.", "{name} освобождён(а) от дежурства. Причина: {reason}."),
     "log_received": ("Przyjęto {qty} {unit} — {item} do: {loc}.", "Received {qty} {unit} of {item} at {loc}.",

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}{{ _('ai_log') }}{% endblock %}
+{% block content %}
+<div class="row between"><h1>🧭 {{ _('ai_log') }}</h1><a class="btn sec sm" href="/approvals">← {{ _('nav_approvals') }}</a></div>
+<p class="muted" style="max-width:900px">{{ _('ai_log_hint') }}</p>
+<div class="card">
+  <table>
+    <tr><th>{{ _('tr_when') }}</th><th>{{ _('tr_request') }}</th><th class="hide-sm">{{ _('tr_source') }}</th><th>{{ _('nav_approvals') }}</th></tr>
+    {% for r in runs %}
+    <tr>
+      <td class="mono" style="white-space:nowrap">{{ r.ts|lt }}</td>
+      <td><a href="/ai/runs/{{ r.run_id }}">{{ r.request[:140] }}{% if r.request|length > 140 %}…{% endif %}</a>
+        <br><small class="muted">{{ r.actor_label or 'system' }} · {{ r.source }}{% if r.mode %} · {{ r.mode }}{% endif %}{% if r.agents_list %} · {{ r.agents_list|join(', ') }}{% endif %}{% if r.log_id %} · 🔒 #{{ r.log_id }}{% endif %}</small></td>
+      <td class="hide-sm">{{ r.source }}</td>
+      <td style="white-space:nowrap">{% if r.counts.total %}{% if r.counts.executed %}<span class="badge green">✓ {{ r.counts.executed }}</span> {% endif %}{% if r.counts.pending %}<span class="badge amber">⏳ {{ r.counts.pending }}</span> {% endif %}{% if r.counts.blocked or r.counts.rejected or r.counts.failed %}<span class="badge red">✗ {{ r.counts.blocked + r.counts.rejected + r.counts.failed }}</span>{% endif %}{% else %}—{% endif %}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="4" class="empty">{{ _('tr_no_runs') }}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}

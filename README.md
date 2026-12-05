@@ -122,6 +122,19 @@ request / autopilot alert
 - **Agents plan, assign and notify; humans record physical facts** (a delivery, a refuel, a check-out). Skills,
   certificates and training results can only be granted by a human staff member.
 - Personal contact and health data never reach a model: tools return a redacted person view.
+- **One request = one decision.** Everything the agents propose for one message is shown as one plan on
+  *Approvals*: untick what you don't want, press *Approve selected* (each step is checked by the rules again when
+  it runs) or *Reject whole plan*. Agents may make at most `LACZNIK_MAX_PROPOSALS` (default 6) proposals per request
+  and must combine items (one delivery task lists all supplies).
+- **Why did the AI do that?** *Approvals → 🧭 AI decision log* (`/ai/runs`) shows, for every request: which agents
+  were chosen and why, each fact the agent read, what it proposed with its stated reason, the database facts and
+  verdicts of both verifiers, and which policy rule decided. Runs with proposals are sealed: the SHA-256 of the
+  trace is written into the hash-chained log, and the page shows whether the trace still matches. Each trace can be
+  downloaded as JSON. Hidden "thinking" is off by default; if you turn it on (`LLM_THINKING=on`) and the provider
+  returns it, it is stored in the trace too.
+- **Verifiers without an OpenRouter key.** If no model named for a verifier has a key, the default chain's
+  configured models are used (with only a Z.ai key: `glm-4.7` and `glm-5.1`), and as a last resort the planner's
+  model; *Settings* marks these as *fallback*. Same-family verifiers are weaker checkers than other families.
 
 Details, formulas and limits: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Demo script and scenario options:
 [docs/DEMO.md](docs/DEMO.md). Deferred features (communication input channels and more): [FUTURE.md](FUTURE.md).
@@ -140,7 +153,7 @@ Full description in [docs/DATASETS.md](docs/DATASETS.md).
 ## Tests
 
 ```bash
-pytest          # 42 tests: services, fatigue rules, inventory, AI pipeline with a scripted model,
+pytest          # 48 tests: services, fatigue rules, inventory, AI pipeline with a scripted model,
                 # verifier disagreement, guard, rule mode, reporter citation checks, PDF/CSV, web, ACP over stdio
 ```
 

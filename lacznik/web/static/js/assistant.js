@@ -57,6 +57,14 @@
       if (d.done) {
         thinking.remove();
         add('assistant', (d.result && d.result.answer) || '—');
+        if (T.staff && d.result && d.result.run_id) {
+          const a = document.createElement('a');
+          a.href = `/ai/runs/${encodeURIComponent(d.result.run_id)}`;
+          a.className = 'msg event';
+          a.textContent = '🧭 ' + T.why;
+          log.appendChild(a);
+          log.scrollTop = log.scrollHeight;
+        }
         if (d.result && d.result.proposals && d.result.proposals.length) props.innerHTML = d.result.proposals.map(proposalHtml).join('');
         break;
       }
