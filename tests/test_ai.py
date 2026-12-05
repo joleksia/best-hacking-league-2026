@@ -182,3 +182,69 @@ def test_failover_to_next_model(monkeypatch):
 def test_spec_parsing_keeps_colons_in_model_names():
     s = llm.parse_spec("ollama:qwen3.5:9b")
     assert s.provider == "ollama" and s.model == "qwen3.5:9b" and s.local
+
+
+# ---------------------------------------------------------------- thinking models and truncation
+def test_cut_off_answer_is_retried_with_bigger_budget(monkeypatch):
+    monkeypatch.setenv("LLM_PLANNER", "zai:glm-5.2")
+    monkeypatch.setenv("ZAI_API_KEY", "x")
+    budgets = []
+
+    def fake_post(spec, body, timeout):
+        budgets.append(body["max_tokens"])
+        assert body["thinking"] == {"type": "disabled"}
+        if body["max_tokens"] < 5000:
+            return {"choices": [{"finish_reason": "length", "message": {"content": "I"}}]}
+        return {"choices": [{"finish_reason": "stop", "message": {"content": "I will create the tasks now."}}]}
+    monkeypatch.setattr(llm, "_post", fake_post)
+    c = llm.chat("planner", [{"role": "user", "content": "x"}], max_tokens=4000)
+    assert c.content == "I will create the tasks now." and budgets == [4000, 12000]
+
+
+def test_model_that_refuses_disabled_thinking_gets_low_effort(monkeypatch):
+    monkeypatch.setenv("LLM_PLANNER", "zai:glm-5.3")
+    monkeypatch.setenv("ZAI_API_KEY", "x")
+    bodies = []
+
+    def fake_post(spec, body, timeout):
+        bodies.append(body)
+        if body.get("thinking", {}).get("type") == "disabled":
+            raise llm.LLMError("HTTP 400: thinking.type disabled is not supported for this model")
+        return {"choices": [{"finish_reason": "stop", "message": {"content": "ok"}}]}
+    monkeypatch.setattr(llm, "_post", fake_post)
+    assert llm.chat("planner", [{"role": "user", "content": "x"}]).content == "ok"
+    assert bodies[-1]["thinking"] == {"type": "enabled"} and bodies[-1]["reasoning_effort"] == "low"
+
+
+def test_incident_reports_route_to_operations_and_people():
+    text = "we need min 10 volunteers to help with a fire near Warsaw, buildings have collapsed"
+    assert agents._route_keywords(text) == ["operations", "people"]
+    assert agents._route_keywords("Pożar w bloku, potrzebni ludzie") == ["operations", "people"]
+
+
+def test_fire_report_creates_task_and_calls_out_volunteers(conn, online, monkeypatch):
+    ops = [lambda m: llm.Completion("", [tool_call("create_task", {
+              "title": "Pożar 2 budynków — przeszukanie gruzowiska", "severity": 5, "people_affected": 200,
+              "vulnerable": True, "description": "~200 osób (niepotwierdzone), 187 ewakuowanych",
+              "reason": "user reported a fire with partial collapse"})], "fake", 1),
+           lambda m: llm.Completion("Zgłoszenie zapisane jako zadanie.", [], "fake", 1)]
+    ppl_steps = [lambda m: llm.Completion("", [tool_call("call_out_volunteers", {
+                    "title": "Wsparcie przy gruzowisku", "count": 10, "location": "okolice The Tide",
+                    "starts_in_hours": 0, "duration_h": 4, "reason": "user needs at least 10 volunteers"},
+                    "c9")], "fake", 1),
+                 lambda m: llm.Completion("Wzywam wolontariuszy.", [], "fake", 1)]
+    fake = FakeLLM(ops + ppl_steps, router=("operations", "people"))
+    monkeypatch.setattr(llm, "chat", fake)
+    res = agents.run(conn, "we need min 10 volunteers to help with a fire, buildings collapsed", staff(conn))
+    by_tool = {p["tool"]: p for p in res["proposals"]}
+    assert by_tool["create_task"]["status"] == "executed"
+    call = by_tool["call_out_volunteers"]
+    assert call["status"] == "executed", call
+    sh = db.row(conn, "SELECT * FROM shifts WHERE title LIKE 'Wsparcie przy gruzowisku%'")
+    assert sh["headcount"] == 10
+    assigned = db.scalar(conn, "SELECT COUNT(*) FROM shift_assignments WHERE shift_id = ? AND status = 'assigned'",
+                         (sh["id"],))
+    assert 1 <= assigned <= 10
+    for row in db.rows(conn, "SELECT person_id FROM shift_assignments WHERE shift_id = ?", (sh["id"],)):
+        assert fat.fatigue(conn, row["person_id"])["level"] != "red"  # nobody exhausted was called
+    assert logbook.verify_chain(conn)["ok"]

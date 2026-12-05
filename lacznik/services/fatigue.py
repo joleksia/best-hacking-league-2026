@@ -255,12 +255,24 @@ def _score_candidate(conn: sqlite3.Connection, sh: dict, person: dict, chk: dict
     return round(skill_part + rest_part + load_part + lang_part + team_part, 1)
 
 
+def candidates_for_window(conn: sqlite3.Connection, starts_at: str, ends_at: str, skill_id: int | None = None,
+                          language: str | None = None, limit: int = 8, now: datetime | None = None) -> list[dict]:
+    """Ranked candidates for a shift that does not exist yet (used before calling people out)."""
+    sh = {"id": 0, "starts_at": starts_at, "ends_at": ends_at, "required_skill_id": skill_id,
+          "language": language, "site_team_id": None, "assigned": []}
+    return _rank(conn, sh, limit, now or db.utcnow())
+
+
 def candidates_for_shift(conn: sqlite3.Connection, shift_id: int, limit: int = 8,
                          now: datetime | None = None) -> list[dict]:
     now = now or db.utcnow()
     sh = shift(conn, shift_id)
     if not sh:
         raise ServiceError("shift not found")
+    return _rank(conn, sh, limit, now)
+
+
+def _rank(conn: sqlite3.Connection, sh: dict, limit: int, now: datetime) -> list[dict]:
     assigned = {a["person_id"] for a in sh["assigned"]}
     out = []
     for p in db.rows(conn, "SELECT * FROM people WHERE active = 1 AND role IN ('volunteer','staff')"):
@@ -414,6 +426,38 @@ def shifts(conn: sqlite3.Connection, project_id: int | None = None, hours_ahead:
             sh["assigned"].append(a)
         sh["missing"] = max(0, sh["headcount"] - len(sh["assigned"]))
     return out
+
+
+def call_out(conn: sqlite3.Connection, project_id: int, title: str, count: int, starts_at: str, ends_at: str,
+             actor: dict, *, skill_id: int | None = None, language: str | None = None,
+             site_id: int | None = None, location: str = "", by: str | None = None) -> dict:
+    """Create a shift for `count` people and fill it with the best eligible candidates (hard rules
+    re-checked for each). Returns who was assigned and how many are still missing."""
+    require_staff(actor, actor_lang(actor))
+    full_title = title.strip() + (f" — {location.strip()}" if location and location.strip() else "")
+    sid = create_shift(conn, {"project_id": project_id, "site_id": site_id, "title": full_title,
+                              "starts_at": starts_at, "ends_at": ends_at, "required_skill_id": skill_id,
+                              "language": language, "headcount": count}, actor)
+    assigned: list[str] = []
+    for c in candidates_for_shift(conn, sid, limit=count + 15):
+        if len(assigned) >= count:
+            break
+        if not c["eligible"]:
+            continue
+        try:
+            assign(conn, sid, c["person_id"], actor, by=by, reason=title)
+            assigned.append(c["name"])
+        except ServiceError:
+            continue
+    short = count - len(assigned)
+    log_id = logbook.add(conn, "people", t("log_call_out", "pl", title=full_title, n=len(assigned), need=count,
+                                           names=", ".join(assigned) or "-"),
+                         project_id=project_id, actor_id=actor.get("id"), actor_label=actor.get("full_name"),
+                         data={"shift_id": sid, "assigned": assigned, "short": short})
+    if short > 0:
+        notify.send(conn, notify.staff_ids(conn), "n_call_out_short", level="warning",
+                    link=f"/projects/{project_id}/shifts", log_id=log_id, title=full_title, short=short, need=count)
+    return {"shift_id": sid, "assigned": assigned, "short": short, "log_id": log_id}
 
 
 def create_shift(conn: sqlite3.Connection, data: dict, actor: dict) -> int:

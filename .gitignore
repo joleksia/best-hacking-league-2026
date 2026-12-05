@@ -324,3 +324,15 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
+
+# Łącznik runtime data (the offline shelter snapshot in data/shelters/ IS committed)
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/backups/
+data/reports/
+data/shelters/punkty_schronienia.csv
+.pytest_cache/
+
+# macOS Finder metadata
+.DS_Store

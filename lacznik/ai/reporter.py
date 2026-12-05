@@ -79,7 +79,7 @@ def _verify(sentences: list[dict], by_id: dict[int, dict]) -> str | None:
         try:
             c = llm.chat(role, [{"role": "system", "content": CHECK},
                                 {"role": "user", "content": json.dumps(payload, ensure_ascii=False)[:20000]}],
-                         json_mode=True, temperature=0.0, max_tokens=700)
+                         json_mode=True, temperature=0.0, max_tokens=3000)
         except llm.LLMError:
             continue
         data = llm.extract_json(c.content) or {}
@@ -100,7 +100,7 @@ def _llm_summary(entries: list[dict], lang: str) -> tuple[list[dict], str]:
     lines = [f"#{e['id']} [{e['kind']}] {local(e['ts'])} {e['actor_label']}: {e['text']}" for e in entries]
     c = llm.chat("reporter", [{"role": "system", "content": SYSTEM.format(n="6-9", language=LANG_NAMES[lang])},
                               {"role": "user", "content": "\n".join(lines)[:30000]}],
-                 json_mode=True, temperature=0.1, max_tokens=1500)
+                 json_mode=True, temperature=0.1, max_tokens=4000)
     data = llm.extract_json(c.content) or {}
     by_id = {e["id"]: e for e in entries}
     out = []

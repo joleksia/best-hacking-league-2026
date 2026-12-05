@@ -534,6 +534,79 @@ _w("relieve_person", domains=("people",), risk="medium",
                                        check_out_now=False))
 
 
+# ---- call_out_volunteers (e.g. "we need at least 10 volunteers at ...")
+def _window(a: dict) -> tuple[str, str]:
+    start = db.utcnow() + timedelta(hours=float(a.get("starts_in_hours") or 0))
+    end = start + timedelta(hours=float(a.get("duration_h") or 4))
+    return db.ts(start), db.ts(end)
+
+
+def _g_call_out(ctx: ToolContext, a: dict) -> list[str]:
+    v = []
+    count = _int(a.get("count"), "count")
+    if not 1 <= count <= 50:
+        v.append("count must be 1-50")
+    if not (a.get("title") or "").strip():
+        v.append(t("err_name_required", ctx.lang))
+    if not 0 <= float(a.get("starts_in_hours") or 0) <= 48:
+        v.append("start must be within 48 hours")
+    if not 1 <= float(a.get("duration_h") or 4) <= 12:
+        v.append("duration must be 1-12 hours")
+    skill = ppl.skill_by_code(ctx.conn, a["skill_code"]) if a.get("skill_code") else None
+    if a.get("skill_code") and not skill:
+        v.append(f"unknown skill code {a['skill_code']}")
+    if a.get("site_id") and not db.scalar(ctx.conn, "SELECT id FROM sites WHERE id = ?", (int(a["site_id"]),)):
+        v.append(f"site {a['site_id']} does not exist")
+    if not ctx.project_id:
+        v.append("no active project")
+    if v:
+        return v
+    start, end = _window(a)
+    eligible = [c for c in fat.candidates_for_window(ctx.conn, start, end, skill["id"] if skill else None,
+                                                     a.get("language"), limit=200) if c["eligible"]]
+    if not eligible:
+        v.append("nobody is eligible for this call-out right now (skills or fatigue limits)")
+    return v
+
+
+def _f_call_out(ctx: ToolContext, a: dict) -> dict:
+    start, end = _window(a)
+    skill = ppl.skill_by_code(ctx.conn, a["skill_code"]) if a.get("skill_code") else None
+    cands = fat.candidates_for_window(ctx.conn, start, end, skill["id"] if skill else None, a.get("language"),
+                                      limit=200)
+    eligible = [c for c in cands if c["eligible"]]
+    return {"requested": a.get("count"), "eligible_now": len(eligible), "window_utc": [start, end],
+            "would_be_called": [{"name": c["name"], "score": c["score"], "fatigue_at_start": (c["at_start"] or {}).get("score")}
+                                for c in eligible[:int(a.get("count") or 0)]],
+            "request": ctx.request_text[:800]}
+
+
+def _a_call_out(ctx: ToolContext, a: dict, actor: dict) -> Any:
+    start, end = _window(a)
+    skill = ppl.skill_by_code(ctx.conn, a["skill_code"]) if a.get("skill_code") else None
+    return fat.call_out(ctx.conn, ctx.project_id, a["title"], int(a["count"]), start, end, actor,
+                        skill_id=skill["id"] if skill else None, language=a.get("language"),
+                        site_id=int(a["site_id"]) if a.get("site_id") else None, location=a.get("location", ""),
+                        by=actor.get("by"))
+
+
+_w("call_out_volunteers", domains=("people", "operations"), risk="medium",
+   description="PROPOSE calling out N people for an incident: creates a shift and fills it with the best ELIGIBLE "
+               "people (skills, fatigue limits checked by code), notifies them, reports any shortfall. Use when the "
+               "user asks for a number of volunteers/people.",
+   params={"title": {"type": "string", "description": "short job title, e.g. 'Search and rubble support'"},
+           "count": {"type": "integer", "description": "people needed (1-50)"},
+           "location": {"type": "string", "description": "free-text place, e.g. a street or building"},
+           "skill_code": {"type": "string", "description": "required skill code, or omit"},
+           "starts_in_hours": {"type": "number", "description": "0 = now"},
+           "duration_h": {"type": "number", "description": "1-12, default 4"},
+           "site_id": {"type": "integer"}, "language": {"type": "string"}, "reason": {"type": "string"}},
+   required=("title", "count", "reason"), guard=_g_call_out,
+   describe=lambda ctx, a: t("p_call_out", ctx.lang, n=a.get("count"), title=a.get("title", "?"),
+                             loc=a.get("location") or "—"),
+   facts=_f_call_out)(_a_call_out)
+
+
 # ---- notify_people
 def _g_notify(ctx: ToolContext, a: dict) -> list[str]:
     ids = a.get("person_ids") or []

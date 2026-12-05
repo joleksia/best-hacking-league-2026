@@ -34,7 +34,7 @@ Submission by **42warsaw** team **The Beatles**:
 
 ## Quick start
 
-Requirements: **Python 3.10+** (tested on 3.13). No GPU, no Docker.
+Requirements: **Python 3.11+** (tested on 3.11, 3.12 and 3.13). No GPU, no Docker.
 
 ```bash
 git clone https://github.com/joleksia/best-hacking-league-2026.git
@@ -88,6 +88,11 @@ LLM_VERIFIER_2=openrouter:deepseek/deepseek-v4.1-flash,ollama:gemma3:4b
 | `ollama` / `lmstudio` / `llamacpp` | localhost | none |
 | `custom` | `CUSTOM_BASE_URL` (vLLM, LiteLLM …) | `CUSTOM_API_KEY` |
 
+Reasoning models (GLM 5.x thinks by default) spend hidden tokens before the visible answer, and those tokens
+count against the output limit. `LLM_THINKING=off` (default) switches thinking off where the provider allows it
+(Z.ai: `thinking.type=disabled`, falling back to `reasoning_effort=low` for models that refuse; OpenRouter:
+`reasoning.effort=low`). Cut-off answers are retried automatically with a larger budget.
+
 The challenge allows cloud models for hardware reasons when the solution could run as required with enough
 budget: here the local path is the same code with a different `.env`, and rule mode keeps the core working even
 with no model at all.
@@ -135,7 +140,7 @@ Full description in [docs/DATASETS.md](docs/DATASETS.md).
 ## Tests
 
 ```bash
-pytest          # 38 tests: services, fatigue rules, inventory, AI pipeline with a scripted model,
+pytest          # 42 tests: services, fatigue rules, inventory, AI pipeline with a scripted model,
                 # verifier disagreement, guard, rule mode, reporter citation checks, PDF/CSV, web, ACP over stdio
 ```
 
