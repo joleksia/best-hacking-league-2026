@@ -71,5 +71,18 @@ stop :
 logs :
 	docker logs --follow $(TARGET)
 
+
+.PHONY : inspect
+
+inspect :
+	docker exec --tty --interactive $(TARGET) bash
+
+
 # ========
 
+.PHONY : acp-install
+
+acp-install :
+	python3 -m lacznik install-acp
+
+# ========
