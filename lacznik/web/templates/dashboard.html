@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}{{ _('nav_dashboard') }}{% endblock %}
+{% block content %}
+<div class="row between" style="margin-bottom:.6rem">
+  <div>
+    <h1 style="margin-bottom:.1rem">{{ project.name if project else _('no_project') }}</h1>
+    <div class="muted" style="font-size:.88rem">{% if project %}{{ project.area or '' }} · {{ _('started') }} {{ project.starts_at|lt }} · {{ _('lead') }}: {{ project.lead_name or '—' }}{% endif %}</div>
+  </div>
+  <div class="btns">
+    <form method="post" action="/settings/offline" class="inline">
+      {% if ai.forced %}
+      <input type="hidden" name="on" value="0"><button class="btn ok">📶 {{ _('restore_cloud') }}</button>
+      {% else %}
+      <input type="hidden" name="on" value="1"><button class="btn warn">✂ {{ _('simulate_outage') }}</button>
+      {% endif %}
+    </form>
+    <form method="post" action="/autopilot/run" class="inline"><button class="btn">⚙ {{ _('run_autopilot') }}</button></form>
+    {% if project %}<a class="btn sec" href="/projects/{{ project.id }}/report.pdf?fresh=1">⬇ PDF</a>{% endif %}
+  </div>
+</div>
+
+<div class="grid g4" style="margin-bottom:1rem">
+  <div class="card kpi"><div class="l">{{ _('kpi_people_sheltered') }}</div><div class="v">{{ counts.occupancy }}<small style="font-size:1rem">/{{ counts.capacity }}</small></div><div class="s">{{ counts.sites }} {{ _('kpi_sites') }} · {{ counts.vulnerable }} {{ _('kpi_vulnerable') }}</div></div>
+  <div class="card kpi"><div class="l">{{ _('kpi_on_duty') }}</div><div class="v">{{ counts.on_duty }}</div><div class="s">{{ counts.available }} {{ _('kpi_available') }}</div></div>
+  <div class="card kpi"><div class="l">{{ _('kpi_open_tasks') }}</div><div class="v">{{ counts.open_tasks }}</div><div class="s">{{ alerts|selectattr('kind', 'equalto', 'task_unassigned')|list|length }} {{ _('kpi_urgent_unassigned') }}</div></div>
+  <div class="card kpi"><div class="l">{{ _('kpi_ai') }}</div><div class="v" style="font-size:1.15rem;padding:.35rem 0"><span class="pill {{ ai.mode }}"><span class="led"></span>{{ _('ai_' ~ ai.mode) }}</span></div><div class="s">{{ _('autonomy') }}: {{ _('aut_' ~ ai.autonomy) }} · {{ _('verifiers') }}: {{ ai.verifiers }}/2{% if autopilot_last %} · {{ _('autopilot_last') }} {{ autopilot_last|lt('%H:%M') }}{% endif %}</div></div>
+</div>
+
+<div class="grid g3">
+  <div class="card span2">
+    <div class="card-head"><h2>{{ _('alerts') }}</h2><span class="muted">{{ alerts|length }}</span></div>
+    {% if alerts %}
+    <ul class="alerts">
+      {% for a in alerts %}<li class="{{ a.level }}"><span class="tag">{{ _('lvl_' ~ a.level) }}</span><a href="{{ a.link }}" style="color:inherit">{{ a.text }}</a></li>{% endfor %}
+    </ul>
+    {% else %}<div class="empty">{{ _('no_alerts') }}</div>{% endif %}
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>{{ _('approvals_waiting') }}</h2><a href="/approvals">{{ _('see_all') }}</a></div>
+    {% for p in pending %}{{ m.proposal_card(p, _, True) }}{% else %}<div class="empty">{{ _('no_pending') }}</div>{% endfor %}
+  </div>
+</div>
+
+<h2 style="margin:1.2rem 0 .6rem">{{ _('sites') }}</h2>
+<div class="grid g3">
+  {% for s in sites %}
+  <div class="card site">
+    <h3>{{ s.name }}</h3>
+    <div class="meta">{{ s.team_name or '—' }} · {{ _('manager') }}: {{ s.manager_name or '—' }} · {{ _('power_' ~ s.power) }}{% if s.psp_availability %} · PSP: {{ s.psp_availability }}{% endif %}</div>
+    <div class="row between" style="font-size:.85rem"><span>{{ _('occupancy') }} {{ s.occupancy }}/{{ s.capacity }}</span><span>{{ s.vulnerable }} {{ _('kpi_vulnerable') }}</span></div>
+    <div class="bar {{ 'full' if s.fill_pct >= 90 else ('high' if s.fill_pct >= 75 else '') }}" style="margin:.3rem 0 .5rem"><span style="width:{{ [s.fill_pct, 100]|min }}%"></span></div>
+    {% for f in s.forecast %}
+    <div class="supply"><span>{{ f.item }}</span><span class="badge b-{{ f.status }}">{% if f.hours_left is not none %}{{ f.hours_left }} h{% else %}∞{% endif %}{% if f.incoming %} · +{{ f.incoming|n }}{% endif %}</span></div>
+    {% endfor %}
+    {% for g in s.generators %}
+    <div class="supply"><span>⚡ {{ g.name }}</span><span class="badge {{ 'red' if g.low else 'green' }}">{{ g.runtime_h }} h</span></div>
+    {% endfor %}
+  </div>
+  {% else %}<div class="card empty">{{ _('no_sites') }} <a href="/map">{{ _('nav_map') }}</a></div>{% endfor %}
+</div>
+
+<div class="grid g3" style="margin-top:1rem">
+  <div class="card">
+    <div class="card-head"><h2>{{ _('fatigue_board') }}</h2>{% if project %}<a href="/projects/{{ project.id }}/shifts">{{ _('shifts') }}</a>{% endif %}</div>
+    <table>
+      {% for r in board %}
+      <tr><td><a href="/people/{{ r.person.id }}">{{ r.person.full_name }}</a><br><small>{% if r.fatigue.on_duty %}{{ _('st_on_shift') }} · {% endif %}{{ r.fatigue.hours_24h }} h/24 h</small></td>
+        <td style="width:40%">{{ m.fatigue_meter(r.fatigue.score, r.fatigue.level) }}</td></tr>
+      {% endfor %}
+    </table>
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>{{ _('recent_log') }}</h2><a href="/log">{{ _('see_all') }}</a></div>
+    {% for e in recent|reverse %}
+    <div style="font-size:.85rem;padding:.3rem 0;border-bottom:1px solid var(--line)"><span class="badge">#{{ e.id }}</span> <span class="badge">{{ e.kind }}</span> <small>{{ e.ts|lt('%H:%M') }} · {{ e.actor_label }}</small><br>{{ e.text[:180] }}</div>
+    {% endfor %}
+  </div>
+  <div class="card">
+    <h2>{{ _('join_phones') }}</h2>
+    <p class="muted" style="font-size:.88rem">{{ _('join_phones_hint') }}</p>
+    <div class="row" style="align-items:flex-start">
+      <img class="qr" src="/api/qr.svg" alt="QR">
+      <div style="font-size:.85rem">{% for u in lan %}<div class="mono">{{ u }}</div>{% else %}<div class="muted">{{ _('no_lan') }}</div>{% endfor %}</div>
+    </div>
+  </div>
+</div>
+{% endblock %}

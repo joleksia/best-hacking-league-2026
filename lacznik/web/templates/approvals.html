@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}{{ _('nav_approvals') }}{% endblock %}
+{% block content %}
+<div class="row between"><h1>{{ _('nav_approvals') }}</h1><form method="post" action="/autopilot/run"><button class="btn">⚙ {{ _('run_autopilot') }}</button></form></div>
+<p class="muted" style="max-width:900px">{{ _('approvals_hint', autonomy=_('aut_' ~ ai.autonomy)) }}</p>
+<div class="grid g2">
+  <div class="card">
+    <h2>{{ _('waiting') }} ({{ pending|length }})</h2>
+    {% for p in pending %}{{ m.proposal_card(p, _, True) }}{% else %}<div class="empty">{{ _('no_pending') }}</div>{% endfor %}
+  </div>
+  <div class="card">
+    <h2>{{ _('decided') }}</h2>
+    {% for p in history %}{{ m.proposal_card(p, _, False) }}{% else %}<div class="empty">—</div>{% endfor %}
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}{{ _('nav_org') }}{% endblock %}
+{% block content %}
+<h1>{{ _('nav_org') }}</h1>
+<p class="muted" style="max-width:860px">{{ _('org_hint') }}</p>
+<div class="grid g2">
+  <div class="card tree">
+    {% for o in orgs if not o.parent_id %}
+      {% set root = o %}
+      <b>🏛 {{ root.name }}</b>
+      <ul>
+        {% for child in orgs if child.parent_id == root.id %}
+        <li><b>{{ child.name }}</b> <span class="badge">{{ child.kind }}</span>
+          <ul>
+          {% for c in child.clusters %}
+            <li>🧩 <b>{{ c.name }}</b> <span class="badge">{{ c.sector }}</span> <small>{{ _('lead') }}: {{ c.lead_name or '—' }}</small>
+              <ul>
+              {% for tm in c.teams %}
+                <li>👥 {{ tm.name }} <small>· {{ _('leader') }}: {{ tm.leader_name or '—' }} · {{ tm.members }} {{ _('members') }}</small>
+                  <div style="font-size:.82rem">{% for p in members if p.team_id == tm.id %}<a href="/people/{{ p.id }}" class="badge b-{{ p.status }}">{{ p.full_name }}</a> {% endfor %}</div>
+                </li>
+              {% endfor %}
+              </ul>
+            </li>
+          {% endfor %}
+          </ul>
+        </li>
+        {% endfor %}
+      </ul>
+    {% endfor %}
+  </div>
+  {% if is_staff %}
+  <div class="stack">
+    <form method="post" action="/org/team" class="card">
+      <h2>{{ _('new_team') }}</h2>
+      <label>{{ _('cluster') }}</label>
+      <select name="cluster_id">{% for o in orgs %}{% for c in o.clusters %}<option value="{{ c.id }}">{{ o.name }} · {{ c.name }}</option>{% endfor %}{% endfor %}</select>
+      <label>{{ _('name') }}</label><input name="name" required>
+      <label>{{ _('leader') }}</label><select name="leader_id"><option value="">—</option>{% for p in people %}<option value="{{ p.id }}">{{ p.full_name }}</option>{% endfor %}</select>
+      <button class="btn" style="margin-top:.6rem">{{ _('save') }}</button>
+    </form>
+    <form method="post" action="/org/cluster" class="card">
+      <h2>{{ _('new_cluster') }}</h2>
+      <label>{{ _('organization') }}</label><select name="org_id">{% for o in orgs %}<option value="{{ o.id }}">{{ o.name }}</option>{% endfor %}</select>
+      <div class="fields">
+        <div><label>{{ _('name') }}</label><input name="name" required></div>
+        <div><label>{{ _('sector') }}</label><select name="sector">{% for s in ['shelter','health','logistics','wash','food','other'] %}<option>{{ s }}</option>{% endfor %}</select></div>
+      </div>
+      <label>{{ _('lead') }}</label><select name="lead_id"><option value="">—</option>{% for p in people %}<option value="{{ p.id }}">{{ p.full_name }}</option>{% endfor %}</select>
+      <button class="btn" style="margin-top:.6rem">{{ _('save') }}</button>
+    </form>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

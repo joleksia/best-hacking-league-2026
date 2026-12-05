@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}{{ _('nav_logistics') }}{% endblock %}
+{% block content %}
+<h1>{{ _('nav_logistics') }}</h1>
+<p class="muted" style="max-width:900px">{{ _('logistics_hint') }}</p>
+
+<h2>{{ _('forecast_sites') }}</h2>
+<div class="grid g2">
+  {% for s in sites %}
+  <div class="card">
+    <div class="card-head"><h2>{{ s.name }}</h2><span class="muted">{{ s.occupancy }} {{ _('people') }} · {{ s.vulnerable }} {{ _('kpi_vulnerable') }}</span></div>
+    <div class="table-wrap"><table>
+      <tr><th>{{ _('item') }}</th><th class="num">{{ _('r_on_hand') }}</th><th class="num">{{ _('incoming') }}</th><th class="num" title="{{ _('rate_hint') }}">{{ _('r_rate') }}</th><th class="num">{{ _('r_hours_left') }}</th><th class="num">{{ _('r_need24') }}</th></tr>
+      {% for f in s.forecast %}
+      <tr><td>{{ f.item }}</td><td class="num">{{ f.on_hand|n }} {{ f.unit }}</td><td class="num">{{ f.incoming|n }}</td><td class="num"><span title="{{ _('modelled') }} {{ f.modelled_per_h }} · {{ _('measured') }} {{ f.measured_per_h }}">{{ f.rate_per_h }}</span></td>
+        <td class="num"><span class="badge b-{{ f.status }}">{{ f.hours_left if f.hours_left is not none else '∞' }}</span></td><td class="num">{{ f.need_for_24h|n }}</td></tr>
+      {% endfor %}
+    </table></div>
+    <details><summary>{{ _('site_stock') }}</summary>
+      <table>{% for x in s.stock %}<tr><td>{{ x.name }}</td><td class="num">{{ x.on_hand|n }} {{ x.unit }}</td><td>{% if x.expired %}<span class="badge red">{{ _('r_expired') }} {{ x.expired|n }}</span>{% endif %}</td></tr>{% endfor %}</table>
+      <form method="post" action="/logistics/consume" class="row" style="margin-top:.4rem">
+        <input type="hidden" name="site_id" value="{{ s.id }}">
+        <select name="item_id" style="flex:2">{% for it in items %}<option value="{{ it.id }}">{{ it.name }}</option>{% endfor %}</select>
+        <input type="number" step="any" min="0" name="qty" placeholder="{{ _('qty') }}" style="flex:1" required>
+        <button class="btn sec sm">{{ _('record_use') }}</button>
+      </form>
+    </details>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="grid g2" style="margin-top:1rem">
+  <div class="card">
+    <h2>{{ _('r_reservations') }}</h2>
+    <div class="table-wrap"><table>
+      <tr><th>#</th><th>{{ _('item') }}</th><th class="num">{{ _('qty') }}</th><th>{{ _('route') }}</th><th class="num">{{ _('priority') }}</th><th></th></tr>
+      {% for r in reservations %}
+      <tr><td>{{ r.id }}</td><td>{{ r.item_name }}<br><small>{{ _('by') }}: {{ r.created_by }}</small></td><td class="num">{{ r.qty|n }} {{ r.unit }}</td><td><small>{{ r.warehouse_name }} → {{ r.site_name or '—' }}</small></td><td class="num">{{ r.priority }}</td>
+        <td class="btns">{% if is_staff %}<form method="post" action="/reservations/{{ r.id }}/fulfill" class="inline"><button class="btn ok sm" title="{{ _('fulfill_hint') }}">✓ {{ _('delivered') }}</button></form>
+          <form method="post" action="/reservations/{{ r.id }}/cancel" class="inline"><button class="btn sec sm">✗</button></form>{% endif %}</td></tr>
+      {% else %}<tr><td colspan="6" class="empty">—</td></tr>{% endfor %}
+    </table></div>
+    {% if is_staff %}
+    <details><summary>{{ _('allocation_plan') }}</summary>
+      <form method="get" class="row"><select name="item">{% for it in items %}<option value="{{ it.id }}" {{ 'selected' if alloc and alloc.item.id == it.id }}>{{ it.name }}</option>{% endfor %}</select><button class="btn sec sm">{{ _('show') }}</button></form>
+      {% if alloc %}
+      <p style="font-size:.88rem">{{ _('stock') }}: <b>{{ alloc.stock|n }}</b> · {{ _('requested') }}: <b>{{ alloc.requested|n }}</b> · {{ _('left') }}: {{ alloc.left|n }}</p>
+      <table>{% for a in alloc.plan %}<tr><td>#{{ a.id }} {{ a.site_name or '—' }} ({{ _('priority') }} {{ a.priority }})</td><td class="num">{{ a.covered|n }}/{{ a.qty|n }}</td><td>{% if a.short %}<span class="badge red">−{{ a.short|n }}</span>{% else %}<span class="badge green">OK</span>{% endif %}</td></tr>{% endfor %}</table>
+      <small class="muted">{{ _('allocation_rule') }}</small>
+      {% endif %}
+    </details>
+    {% endif %}
+  </div>
+  <div class="card">
+    <h2>{{ _('expiring') }}</h2>
+    <table>
+      {% for lot in expiring %}
+      <tr><td>{{ lot.item_name }}<br><small>{{ lot.location_name }} · {{ lot.lot_code or '' }}</small></td><td class="num">{{ lot.qty|n }} {{ lot.unit }}</td>
+        <td><span class="badge {{ 'red' if lot.expired else 'amber' }}">{{ lot.expires_on }}</span></td>
+        <td>{% if is_staff %}<form method="post" action="/lots/{{ lot.id }}/dispose" class="inline"><button class="btn sec sm">{{ _('dispose') }}</button></form>{% endif %}</td></tr>
+      {% else %}<tr><td class="empty">—</td></tr>{% endfor %}
+    </table>
+    <small class="muted">{{ _('fefo_note') }}</small>
+  </div>
+</div>
+
+<h2 style="margin-top:1.2rem">{{ _('warehouses') }}</h2>
+<div class="grid g2">
+  {% for w in warehouses %}
+  <div class="card">
+    <div class="card-head"><h2>{{ w.name }}</h2><small class="muted">{{ w.address or '' }}</small></div>
+    <div class="table-wrap"><table>
+      <tr><th>{{ _('item') }}</th><th class="num">{{ _('r_on_hand') }}</th><th class="num">{{ _('r_reserved') }}</th><th class="num">{{ _('r_available') }}</th><th>{{ _('r_expiry') }}</th></tr>
+      {% for x in w.stock %}<tr><td>{{ x.name }} <span class="badge">P{{ x.priority_class }}</span></td><td class="num">{{ x.on_hand|n }} {{ x.unit }}</td><td class="num">{{ x.reserved|n }}</td><td class="num"><b>{{ x.available|n }}</b></td><td>{{ x.nearest_expiry or '—' }}{% if x.expired %} <span class="badge red">{{ x.expired|n }}</span>{% endif %}</td></tr>{% endfor %}
+    </table></div>
+  </div>
+  {% endfor %}
+</div>
+
+{% if is_staff %}
+<div class="grid g3" style="margin-top:1rem">
+  {% set locs %}{% for w in warehouses %}<option value="warehouse:{{ w.id }}">{{ w.name }}</option>{% endfor %}{% for s in sites %}<option value="site:{{ s.id }}">{{ s.name }}</option>{% endfor %}{% endset %}
+  <form method="post" action="/logistics/receive" class="card">
+    <h2>{{ _('receive') }}</h2>
+    <label>{{ _('item') }}</label><select name="item_id">{% for it in items %}<option value="{{ it.id }}">{{ it.name }} ({{ it.unit }})</option>{% endfor %}</select>
+    <label>{{ _('location') }}</label><select name="location">{{ locs }}</select>
+    <div class="fields"><div><label>{{ _('qty') }}</label><input type="number" step="any" min="0" name="qty" required></div><div><label>{{ _('expires') }}</label><input type="date" name="expires_on"></div></div>
+    <label>{{ _('lot') }}</label><input name="lot_code">
+    <button class="btn" style="margin-top:.5rem">{{ _('save') }}</button>
+  </form>
+  <form method="post" action="/logistics/transfer" class="card">
+    <h2>{{ _('transfer') }}</h2>
+    <label>{{ _('item') }}</label><select name="item_id">{% for it in items %}<option value="{{ it.id }}">{{ it.name }} ({{ it.unit }})</option>{% endfor %}</select>
+    <div class="fields"><div><label>{{ _('from') }}</label><select name="src">{{ locs }}</select></div><div><label>{{ _('to') }}</label><select name="dst">{{ locs }}</select></div></div>
+    <label>{{ _('qty') }}</label><input type="number" step="any" min="0" name="qty" required>
+    <button class="btn" style="margin-top:.5rem">{{ _('save') }}</button>
+    <small class="muted">{{ _('fefo_note') }}</small>
+  </form>
+  <form method="post" action="/logistics/reserve" class="card">
+    <h2>{{ _('reserve') }}</h2>
+    <label>{{ _('item') }}</label><select name="item_id">{% for it in items %}<option value="{{ it.id }}">{{ it.name }} ({{ it.unit }})</option>{% endfor %}</select>
+    <div class="fields"><div><label>{{ _('from_warehouse') }}</label><select name="warehouse_id">{% for w in warehouses %}<option value="{{ w.id }}">{{ w.name }}</option>{% endfor %}</select></div>
+      <div><label>{{ _('for_site') }}</label><select name="site_id">{% for s in sites %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select></div></div>
+    <div class="fields"><div><label>{{ _('qty') }}</label><input type="number" step="any" min="0" name="qty" required></div><div><label>{{ _('priority') }}</label><select name="priority">{% for pr in range(1, 6) %}<option {{ 'selected' if pr == 3 }}>{{ pr }}</option>{% endfor %}</select></div></div>
+    <button class="btn" style="margin-top:.5rem">{{ _('save') }}</button>
+  </form>
+</div>
+{% endif %}
+
+<div class="card" style="margin-top:1rem">
+  <h2>{{ _('assets') }}</h2>
+  <div class="table-wrap"><table>
+    <tr><th>{{ _('r_asset') }}</th><th>{{ _('status') }}</th><th>{{ _('location') }}</th><th class="num">{{ _('r_fuel') }}</th><th class="num">{{ _('r_runtime') }}</th>{% if is_staff %}<th></th>{% endif %}</tr>
+    {% for a in assets %}
+    <tr><td><b>{{ a.name }}</b><br><small>{{ a.kind }} · {{ a.serial or '' }}{% if a.team_name %} · {{ a.team_name }}{% endif %}</small></td><td><span class="badge b-{{ 'in_progress' if a.status == 'in_use' else a.status }}">{{ _('as2_' ~ a.status) }}</span></td><td>{{ a.location_name }}</td>
+      <td class="num">{{ a.fuel_now if a.fuel_now is not none else '—' }}{% if a.fuel_capacity_l %}/{{ a.fuel_capacity_l|n }}{% endif %}</td>
+      <td class="num">{% if a.runtime_h is not none %}<span class="badge {{ 'red' if a.low else 'green' }}">{{ a.runtime_h }} h</span>{% else %}—{% endif %}</td>
+      {% if is_staff %}<td style="min-width:16rem">
+        {% if a.fuel_capacity_l %}
+        <form method="post" action="/assets/{{ a.id }}/refuel" class="row" style="flex-wrap:nowrap">
+          <input type="number" step="any" min="0" name="liters" placeholder="L" style="width:5rem" required>
+          <select name="src">{% for w in warehouses %}<option value="warehouse:{{ w.id }}">{{ w.name }}</option>{% endfor %}</select>
+          <button class="btn sec sm">⛽ {{ _('refuel') }}</button></form>
+        {% endif %}
+        <form method="post" action="/assets/{{ a.id }}/move" class="row" style="flex-wrap:nowrap;margin-top:.25rem">
+          <select name="location">{{ locs }}</select>
+          <select name="status"><option value="">—</option>{% for st in ['available','in_use','maintenance'] %}<option value="{{ st }}">{{ _('as2_' ~ st) }}</option>{% endfor %}</select>
+          <button class="btn sec sm">{{ _('move') }}</button></form>
+      </td>{% endif %}</tr>
+    {% endfor %}
+  </table></div>
+</div>
+{% endblock %}

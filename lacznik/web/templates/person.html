@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}{{ p.full_name }}{% endblock %}
+{% block content %}
+<div class="row between">
+  <div><h1 style="margin-bottom:.1rem">{{ p.full_name }}</h1>
+    <div class="muted">{{ _('role_' ~ p.role) }} · {{ p.team_name or '—' }} · {{ p.org_name }} {{ m.status_badge(p.status, _) }}</div></div>
+  {% if is_staff %}
+  <div class="btns">
+    {% if fatigue.on_duty %}<form method="post" action="/people/{{ p.id }}/checkout" class="inline"><button class="btn sec">⏹ {{ _('check_out') }}</button></form>
+    {% else %}<form method="post" action="/people/{{ p.id }}/checkin" class="inline"><button class="btn sec">▶ {{ _('check_in') }}</button></form>{% endif %}
+  </div>
+  {% endif %}
+</div>
+<div class="grid g3" style="margin-top:1rem">
+  <div class="card">
+    <h2>{{ _('personal_data') }}</h2>
+    <form method="post" action="/people/{{ p.id }}/edit">
+      <div class="fields">
+        <div><label>{{ _('full_name') }}</label><input name="full_name" value="{{ p.full_name }}"></div>
+        <div><label>{{ _('phone') }}</label><input name="phone" value="{{ p.phone or '' }}"></div>
+      </div>
+      <label>E-mail</label><input name="email" value="{{ p.email or '' }}">
+      <label>{{ _('address') }}</label><input name="address" value="{{ p.address or '' }}">
+      <div class="fields">
+        <div><label>{{ _('emergency_contact') }}</label><input name="emergency_name" value="{{ p.emergency_name or '' }}"></div>
+        <div><label>{{ _('emergency_phone') }}</label><input name="emergency_phone" value="{{ p.emergency_phone or '' }}"></div>
+      </div>
+      <div class="fields">
+        <div><label>{{ _('driving_license') }}</label><input name="driving_license" value="{{ p.driving_license or '' }}"></div>
+        <div><label>{{ _('languages') }}</label><input name="languages" value="{{ p.languages }}"></div>
+      </div>
+      <div class="sensitive" style="margin-top:.5rem"><small>{{ _('sensitive_note') }}</small>
+        <div class="fields">
+          <div><label>{{ _('blood_type') }}</label><input name="blood_type" value="{{ p.blood_type or '' }}"></div>
+          <div><label>{{ _('allergies') }}</label><input name="allergies" value="{{ p.allergies or '' }}"></div>
+        </div>
+      </div>
+      {% if is_staff %}
+      <div class="fields">
+        <div><label>{{ _('team') }}</label><select name="team_id"><option value="">—</option>{% for tm in teams %}<option value="{{ tm.id }}" {{ 'selected' if tm.id == p.team_id }}>{{ tm.name }}</option>{% endfor %}</select></div>
+        <div><label>{{ _('role') }}</label><select name="role">{% for r in ['volunteer','staff'] + (['admin'] if user.role == 'admin' else []) %}<option value="{{ r }}" {{ 'selected' if p.role == r }}>{{ _('role_' ~ r) }}</option>{% endfor %}</select></div>
+      </div>
+      {% endif %}
+      <label>{{ _('note') }}</label><textarea name="notes">{{ p.notes or '' }}</textarea>
+      <button class="btn" style="margin-top:.6rem">{{ _('save') }}</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>{{ _('skills') }}</h2>
+    <table>
+      {% for s in pskills %}
+      <tr><td><b>{{ s.name }}</b> L{{ s.level }}<br><small>{{ _('source') }}: {{ _('src_' ~ s.source) }} · {{ s.granted_by_name or '—' }}</small></td>
+        <td><span class="badge {{ 'green' if s.valid else 'red' }}">{{ s.expires_at[:10] if s.expires_at else _('no_expiry') }}</span></td>
+        <td>{% if is_staff %}<form method="post" action="/people/{{ p.id }}/skill/{{ s.skill_id }}/revoke" class="inline"><button class="btn sec sm">✗</button></form>{% endif %}</td></tr>
+      {% else %}<tr><td class="empty">—</td></tr>{% endfor %}
+    </table>
+    {% if is_staff %}
+    <details><summary>{{ _('grant_skill') }}</summary>
+      <form method="post" action="/people/{{ p.id }}/skill">
+        <div class="fields">
+          <div><label>{{ _('skill') }}</label><select name="skill_id">{% for s in skills %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select></div>
+          <div><label>{{ _('level') }}</label><select name="level"><option>1</option><option>2</option><option>3</option></select></div>
+          <div><label>{{ _('expires') }}</label><input type="date" name="expires_at"></div>
+        </div>
+        <button class="btn sm" style="margin-top:.4rem">{{ _('grant') }}</button>
+      </form>
+    </details>
+    {% endif %}
+    <h3>{{ _('certificates') }}</h3>
+    {% for c in certs %}
+      <div style="padding:.35rem 0;border-bottom:1px solid var(--line)"><b>{{ c.name }}</b> <span class="badge b-{{ c.status }}">{{ _('cs_' ~ c.status) }}</span><br>
+        <small>{{ c.issuer or '—' }} · {{ c.number or '' }} · {{ _('expires') }} {{ c.expires_on or '—' }}{% if c.verified_by_name %} · {{ _('verified_by') }} {{ c.verified_by_name }}{% endif %}</small>
+        {% if is_staff and c.status == 'pending' and c.person_id != user.id %}
+        <div class="btns" style="margin-top:.25rem">
+          <form method="post" action="/certificates/{{ c.id }}/verify" class="inline"><input type="hidden" name="approve" value="1"><button class="btn ok sm">✓ {{ _('verify') }}</button></form>
+          <form method="post" action="/certificates/{{ c.id }}/verify" class="inline"><input type="hidden" name="approve" value="0"><button class="btn danger sm">✗</button></form>
+        </div>{% endif %}
+      </div>
+    {% else %}<div class="empty">—</div>{% endfor %}
+    <details><summary>{{ _('add_certificate') }}</summary>
+      <form method="post" action="/people/{{ p.id }}/certificate">
+        <label>{{ _('cert_name') }}</label><input name="name" required>
+        <div class="fields"><div><label>{{ _('issuer') }}</label><input name="issuer"></div><div><label>{{ _('number') }}</label><input name="number"></div></div>
+        <div class="fields"><div><label>{{ _('issued') }}</label><input type="date" name="issued_on"></div><div><label>{{ _('expires') }}</label><input type="date" name="expires_on"></div></div>
+        <label>{{ _('skill') }}</label><select name="skill_id"><option value="">—</option>{% for s in skills %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select>
+        <button class="btn sm" style="margin-top:.4rem">{{ _('save') }}</button>
+      </form>
+    </details>
+    <h3>{{ _('nav_trainings') }}</h3>
+    {% for e in enroll %}<div style="font-size:.88rem"><a href="/trainings/{{ e.training_id }}">{{ e.title }}</a> <span class="badge b-{{ e.status }}">{{ _('es_' ~ e.status) }}</span></div>{% else %}<div class="empty">—</div>{% endfor %}
+  </div>
+
+  <div class="card">
+    <h2>{{ _('fatigue') }}</h2>
+    {{ m.fatigue_meter(fatigue.score, fatigue.level) }}
+    <dl class="kv" style="margin-top:.5rem">
+      <dt>{{ _('hours_24h') }}</dt><dd>{{ fatigue.hours_24h }} h</dd>
+      <dt>{{ _('continuous') }}</dt><dd>{{ fatigue.continuous_h }} h</dd>
+      <dt>{{ _('hours_7d') }}</dt><dd>{{ fatigue.hours_7d }} h</dd>
+      <dt>{{ _('self_report') }}</dt><dd>{{ fatigue.self or '—' }}</dd>
+      <dt>{{ _('driver') }}</dt><dd>{{ _('drv_' ~ fatigue.driver) }}</dd>
+    </dl>
+    <h3>{{ _('work_sessions') }}</h3>
+    {% for s in sessions %}<div style="font-size:.85rem">{{ s.starts_at|lt }} – {{ s.ends_at|lt('%H:%M') if s.ends_at else _('now') }}</div>{% else %}<div class="empty">—</div>{% endfor %}
+    <h3>{{ _('shifts') }}</h3>
+    {% for s in shifts %}<div style="font-size:.85rem">{{ s.title }} · {{ s.starts_at|lt }} <span class="badge b-{{ s.a_status }}">{{ _('as_' ~ s.a_status) }}</span></div>{% else %}<div class="empty">—</div>{% endfor %}
+    <h3>{{ _('tasks') }}</h3>
+    {% for x in tasks %}<div style="font-size:.85rem">#{{ x.id }} {{ x.title }} {{ m.status_badge(x.status, _) }}</div>{% else %}<div class="empty">—</div>{% endfor %}
+  </div>
+</div>
+{% endblock %}

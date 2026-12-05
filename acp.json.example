@@ -1,0 +1,12 @@
+{
+  "agent_servers": {
+    "Lacznik": {
+      "command": "/ABSOLUTE/PATH/TO/best-hacking-league-2026/.venv/bin/python",
+      "args": ["-m", "lacznik", "acp"],
+      "env": {
+        "PYTHONPATH": "/ABSOLUTE/PATH/TO/best-hacking-league-2026",
+        "PYTHONIOENCODING": "utf-8"
+      }
+    }
+  }
+}

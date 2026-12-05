@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}{{ _('nav_assistant') }}{% endblock %}
+{% block content %}
+<div class="grid g3">
+  <div class="card span2 chat">
+    <div class="card-head"><h2>{{ _('nav_assistant') }}</h2><span class="pill {{ ai.mode }}"><span class="led"></span>{{ _('ai_' ~ ai.mode) }} · {{ ai.model }}</span></div>
+    <div class="chips">
+      {% for key in ['ex_tired', 'ex_water', 'ex_night', 'ex_summary', 'ex_overflow'] %}<button class="chip" data-q="{{ _(key) }}">{{ _(key) }}</button>{% endfor %}
+    </div>
+    <div class="chat-log" id="log">
+      {% for msg in history %}<div class="msg {{ msg.role }}">{{ msg.content }}</div>{% endfor %}
+      {% if not history %}<div class="msg assistant">{{ _('assistant_intro') }}</div>{% endif %}
+    </div>
+    <form class="chat-form" id="chatform">
+      <textarea id="msg" placeholder="{{ _('ask_placeholder') }}" required></textarea>
+      <button class="btn" id="send">{{ _('send') }}</button>
+    </form>
+  </div>
+  <div class="card">
+    <h2>{{ _('how_it_works') }}</h2>
+    <ol style="padding-left:1.1rem;font-size:.9rem;margin:0">
+      <li>{{ _('hiw_1') }}</li><li>{{ _('hiw_2') }}</li><li>{{ _('hiw_3') }}</li><li>{{ _('hiw_4') }}</li><li>{{ _('hiw_5') }}</li>
+    </ol>
+    <h3>{{ _('this_run') }}</h3>
+    <div id="props"><div class="empty">—</div></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>window.AST = {{ {'thinking': _('thinking'), 'route': _('ev_route'), 'tool': _('ev_tool'), 'verify': _('ev_verify'),
+  'revise': _('ev_revise'), 'rules': _('ai_rules'), 'approve': _('btn_approve'), 'reject': _('btn_reject'),
+  'error': _('error')}|tojson }};</script>
+<script src="/static/js/assistant.js"></script>
+{% endblock %}

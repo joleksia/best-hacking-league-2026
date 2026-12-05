@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}{{ _('add_person') }}{% endblock %}
+{% block content %}
+<h1>{{ _('add_person') }}</h1>
+<form method="post" action="/people/new" class="card" style="max-width:820px">
+  <div class="fields">
+    <div><label>{{ _('full_name') }} *</label><input name="full_name" required></div>
+    <div><label>{{ _('role') }}</label><select name="role">{% for r in ['volunteer','staff'] + (['admin'] if user.role == 'admin' else []) %}<option value="{{ r }}">{{ _('role_' ~ r) }}</option>{% endfor %}</select></div>
+    <div><label>{{ _('team') }}</label><select name="team_id"><option value="">—</option>{% for tm in teams %}<option value="{{ tm.id }}">{{ tm.cluster_name }} · {{ tm.name }}</option>{% endfor %}</select></div>
+  </div>
+  <div class="fields">
+    <div><label>{{ _('phone') }}</label><input name="phone" type="tel"></div>
+    <div><label>E-mail</label><input name="email" type="email"></div>
+    <div><label>{{ _('languages') }} (pl,en,uk,ru)</label><input name="languages" value="pl"></div>
+  </div>
+  <label>{{ _('address') }}</label><input name="address">
+  <div class="fields">
+    <div><label>{{ _('emergency_contact') }}</label><input name="emergency_name"></div>
+    <div><label>{{ _('emergency_phone') }}</label><input name="emergency_phone" type="tel"></div>
+    <div><label>{{ _('driving_license') }}</label><input name="driving_license" placeholder="B,C"></div>
+  </div>
+  <div class="sensitive" style="margin-top:.6rem">
+    <small>{{ _('sensitive_note') }}</small>
+    <div class="fields">
+      <div><label>{{ _('blood_type') }}</label><input name="blood_type" placeholder="0 Rh+"></div>
+      <div><label>{{ _('allergies') }}</label><input name="allergies"></div>
+    </div>
+  </div>
+  <div class="fields">
+    <div><label>PIN</label><input name="pin" value="1234" inputmode="numeric"></div>
+  </div>
+  <label>{{ _('note') }}</label><textarea name="notes"></textarea>
+  <button class="btn" style="margin-top:.7rem">{{ _('save') }}</button>
+</form>
+{% endblock %}

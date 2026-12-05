@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}{{ _('notifications') }}{% endblock %}
+{% block content %}
+<h1>{{ _('notifications') }}</h1>
+<div class="card">
+  {% for n in items %}
+  <div style="padding:.5rem 0;border-bottom:1px solid var(--line){% if not n.read_at %};font-weight:600{% endif %}">
+    <span class="badge b-{{ n.level }}">{{ n.ts|lt }}</span> {{ n.title }}{% if n.link %} · <a href="{{ n.link }}">{{ _('open') }}</a>{% endif %}
+    {% if n.body %}<div style="font-weight:400" class="muted">{{ n.body }}</div>{% endif %}
+  </div>
+  {% else %}<div class="empty">{{ _('no_notifications') }}</div>{% endfor %}
+</div>
+{% endblock %}

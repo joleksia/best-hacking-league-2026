@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Łącznik{% endblock %} · Łącznik</title>
+<link rel="stylesheet" href="/static/css/app.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%23e8a317'/></svg>">
+{% block head %}{% endblock %}
+</head>
+<body>
+{% if user %}
+<header class="top">
+  <div class="top-inner">
+    <a class="brand" href="/"><span class="dot"></span>Łącznik</a>
+    {% set path = request.url.path %}
+    <nav class="nav">
+      {% if is_staff %}
+      <a href="/" class="{{ 'on' if path == '/' }}">{{ _('nav_dashboard') }}</a>
+      {% endif %}
+      <a href="/me" class="{{ 'on' if path == '/me' or (not is_staff and path == '/') }}">{{ _('nav_me') }}</a>
+      <a href="/assistant" class="{{ 'on' if path.startswith('/assistant') }}">{{ _('nav_assistant') }}</a>
+      <a href="/map" class="{{ 'on' if path.startswith('/map') }}">{{ _('nav_map') }}</a>
+      <a href="/projects" class="{{ 'on' if path.startswith('/projects') }}">{{ _('nav_projects') }}</a>
+      {% if is_staff %}
+      <a href="/people" class="{{ 'on' if path.startswith('/people') }}">{{ _('nav_people') }}</a>
+      {% endif %}
+      <a href="/trainings" class="{{ 'on' if path.startswith('/trainings') }}">{{ _('nav_trainings') }}</a>
+      <a href="/logistics" class="{{ 'on' if path.startswith('/logistics') }}">{{ _('nav_logistics') }}</a>
+      <a href="/org" class="{{ 'on' if path.startswith('/org') }}">{{ _('nav_org') }}</a>
+      {% if is_staff %}
+      <a href="/approvals" class="{{ 'on' if path.startswith('/approvals') }}">{{ _('nav_approvals') }}{% if pending_count %} <span class="badge amber">{{ pending_count }}</span>{% endif %}</a>
+      <a href="/log" class="{{ 'on' if path.startswith('/log') }}">{{ _('nav_log') }}</a>
+      {% endif %}
+      {% if user.role == 'admin' %}
+      <a href="/settings" class="{{ 'on' if path.startswith('/settings') }}">{{ _('nav_settings') }}</a>
+      {% endif %}
+    </nav>
+    <div class="top-right">
+      {% if ai %}
+      <span class="pill {{ ai.mode }}" id="aipill" title="{{ ai.model }} · {{ _('autonomy') }}: {{ ai.autonomy }}"><span class="led"></span><span class="txt">{{ _('ai_' ~ ai.mode) }}</span></span>
+      {% endif %}
+      <form method="post" action="/lang" class="inline hide-sm">
+        <select name="lang" onchange="this.form.submit()" aria-label="language">
+          {% for code, name in LANGS.items() %}<option value="{{ code }}" {{ 'selected' if code == lang }}>{{ code|upper }}</option>{% endfor %}
+        </select>
+      </form>
+      {% if demo and switch_people %}
+      <form method="post" action="/switch" class="inline hide-sm" title="{{ _('switch_user') }}">
+        <select name="person_id" onchange="this.form.submit()" aria-label="{{ _('switch_user') }}">
+          {% for p in switch_people %}<option value="{{ p.id }}" {{ 'selected' if p.id == user.id }}>{{ p.full_name }} · {{ _('role_' ~ p.role) }}</option>{% endfor %}
+        </select>
+      </form>
+      {% endif %}
+      <button class="bell" id="bell" aria-label="{{ _('notifications') }}">🔔{% if unread %}<span class="count" id="bellcount">{{ unread }}</span>{% else %}<span class="count" id="bellcount" style="display:none">0</span>{% endif %}</button>
+      <a href="/logout" style="color:#c9d4e6;font-size:.82rem" title="{{ _('logout') }}">⏻</a>
+    </div>
+  </div>
+  <div id="npanel"></div>
+</header>
+{% endif %}
+<main>
+  {% if flash %}<div class="flash {{ flash_kind }}">{{ flash }}</div>{% endif %}
+  {% block content %}{% endblock %}
+</main>
+<div id="toasts"></div>
+<script>window.LZ = {lang: "{{ lang }}", loggedIn: {{ 'true' if user else 'false' }}, t: {
+  noNotif: "{{ _('no_notifications') }}", all: "{{ _('see_all') }}" }};</script>
+<script src="/static/js/app.js"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

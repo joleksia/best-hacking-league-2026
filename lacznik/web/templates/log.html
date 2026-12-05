@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}{{ _('nav_log') }}{% endblock %}
+{% block content %}
+<div class="row between">
+  <h1>{{ _('nav_log') }}</h1>
+  <form method="get" class="row"><select name="kind" onchange="this.form.submit()"><option value="">{{ _('all') }}</option>{% for k in kinds %}<option value="{{ k }}" {{ 'selected' if kind == k }}>{{ _('lk_' ~ k) }}</option>{% endfor %}</select></form>
+</div>
+<div class="card" style="margin-bottom:1rem;border-left:4px solid {{ 'var(--green)' if chain.ok else 'var(--red)' }}">
+  {% if chain.ok %}<b>✓ {{ _('r_chain_ok', n=chain.checked, head=chain.head[:16]) }}</b>{% else %}<b style="color:var(--red)">✗ {{ _('r_chain_bad', id=chain.first_bad_id) }}</b>{% endif %}
+  <div class="muted" style="font-size:.85rem">{{ _('blackbox_hint') }}</div>
+</div>
+<div class="card table-wrap">
+  <table>
+    <tr><th>#</th><th>{{ _('r_time') }}</th><th>{{ _('kind') }}</th><th>{{ _('r_actor') }}</th><th>{{ _('r_text') }}</th><th class="hide-sm">SHA-256</th></tr>
+    {% for e in entries %}
+    <tr><td>{{ e.id }}</td><td style="white-space:nowrap">{{ e.ts|lt }}</td><td><span class="badge">{{ _('lk_' ~ e.kind) }}</span></td><td>{{ e.actor_label }}</td><td>{{ e.text }}</td><td class="hash hide-sm">{{ e.hash[:12] }}…</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}
