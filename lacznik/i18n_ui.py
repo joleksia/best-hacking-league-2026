@@ -17,6 +17,8 @@ UI: dict[str, tuple[str, str, str, str]] = {
                      "Заміна на чергуванні «{shift}»: {a} → {b}", "Замена на дежурстве «{shift}»: {a} → {b}"),
     "p_relieve": ("Zwolnij ze służby: {name} (zastępstwo: {repl})", "Relieve from duty: {name} (replacement: {repl})",
                   "Звільнити з чергування: {name} (заміна: {repl})", "Освободить от дежурства: {name} (замена: {repl})"),
+    "p_call_out": ("Wezwij {n} os.: {title} ({loc})", "Call out {n} people: {title} ({loc})",
+                   "Викликати {n} ос.: {title} ({loc})", "Вызвать {n} чел.: {title} ({loc})"),
     "p_notify": ("Powiadomienie do {n} os.: {title}", "Notify {n} people: {title}", "Сповіщення для {n} ос.: {title}",
                  "Уведомление для {n} чел.: {title}"),
     "p_reserve": ("Rezerwacja {qty} {unit} — {item}: {src} → {dst} (priorytet {prio})",

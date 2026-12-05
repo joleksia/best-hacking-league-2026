@@ -1,4 +1,4 @@
-# Python 3.10+ (tested on 3.13). Versions pinned to the ones the test suite ran with.
+# Python 3.11+ (FastAPI 0.165 needs 3.11; tested on 3.11, 3.12 and 3.13). Versions pinned to the ones the test suite ran with.
 fastapi==0.165.2
 uvicorn==0.55.0
 jinja2==3.1.6

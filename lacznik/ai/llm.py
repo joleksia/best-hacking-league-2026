@@ -38,8 +38,8 @@ PROVIDERS: dict[str, dict[str, Any]] = {
 
 DEFAULT_CHAINS = {
     "planner": "openrouter:z-ai/glm-5.2,zai:glm-5.2",
-    "verifier_1": "openrouter:qwen/qwen3.8-27b",
-    "verifier_2": "openrouter:deepseek/deepseek-v4.1-flash",
+    "verifier_1": "openrouter:qwen/qwen3.8-27b,zai:glm-4.7",
+    "verifier_2": "openrouter:deepseek/deepseek-v4.1-flash,zai:glm-5.1",
 }
 ROLE_ENV = {"planner": "LLM_PLANNER", "verifier_1": "LLM_VERIFIER_1", "verifier_2": "LLM_VERIFIER_2",
             "reporter": "LLM_REPORTER"}
@@ -214,34 +214,80 @@ def _post(spec: ModelSpec, body: dict, timeout: float) -> dict:
         raise LLMError(f"non-JSON response: {resp.text[:200]}") from e
 
 
+def thinking_mode() -> str:
+    """LLM_THINKING: off (default, fastest, no hidden tokens) | low | on (provider default)."""
+    mode = os.environ.get("LLM_THINKING", "off").strip().lower()
+    return mode if mode in ("off", "low", "on") else "off"
+
+
+def _reasoning_variants(spec: ModelSpec) -> list[dict]:
+    """Provider-specific ways to limit hidden "thinking", in order of preference.
+    Reasoning tokens count against max_tokens, so with thinking on a small budget is spent before
+    the visible answer starts (cut-off or empty replies). The last variant is always {} (no
+    parameter) so a provider that rejects an option still answers."""
+    mode = thinking_mode()
+    if mode == "on":
+        return [{}]
+    if spec.provider == "zai":
+        # GLM-4.5 ... GLM-5.2 can switch thinking off; GLM-5.3 refuses "disabled" -> low effort instead
+        low = {"thinking": {"type": "enabled"}, "reasoning_effort": "low"}
+        return ([{"thinking": {"type": "disabled"}}, low, {}] if mode == "off" else [low, {}])
+    if spec.provider == "openrouter":
+        return [{"reasoning": {"effort": "low", "exclude": True}}, {}]
+    return [{}]
+
+
+MAX_TOKENS_CAP = 16000
+
+
 def call(spec: ModelSpec, messages: list[dict], tools: list[dict] | None = None, json_mode: bool = False,
-         temperature: float = 0.2, max_tokens: int = 1500, timeout: float | None = None) -> Completion:
-    body: dict[str, Any] = {"model": spec.model, "messages": messages, "temperature": temperature,
-                            "max_tokens": max_tokens}
+         temperature: float = 0.2, max_tokens: int = 4000, timeout: float | None = None) -> Completion:
+    base: dict[str, Any] = {"model": spec.model, "messages": messages, "temperature": temperature}
     if tools:
-        body["tools"] = tools
-        body["tool_choice"] = "auto"
-    if json_mode:
-        body["response_format"] = {"type": "json_object"}
+        base["tools"] = tools
+        base["tool_choice"] = "auto"
+    variants = _reasoning_variants(spec)
+    use_json = json_mode
     t0 = time.time()
-    try:
-        data = _post(spec, body, timeout or config.LLM_TIMEOUT_S)
-    except LLMError as e:
-        if json_mode and "HTTP 400" in str(e):  # provider without response_format support
-            body.pop("response_format", None)
+    data: dict | None = None
+    budget = max_tokens
+    for attempt in range(6):
+        body = {**base, "max_tokens": budget, **variants[0]}
+        if use_json:
+            body["response_format"] = {"type": "json_object"}
+        try:
             data = _post(spec, body, timeout or config.LLM_TIMEOUT_S)
-        else:
+        except LLMError as e:
+            if "HTTP 400" not in str(e) and "HTTP 422" not in str(e):
+                raise
+            if len(variants) > 1:          # provider rejected the thinking option: try the next variant
+                variants = variants[1:]
+                continue
+            if use_json:                   # provider without response_format support
+                use_json = False
+                continue
             raise
-    choices = data.get("choices") or []
-    if not choices:
+        choice = (data.get("choices") or [{}])[0]
+        msg = choice.get("message") or {}
+        content, calls = _parse_message(msg)
+        truncated = choice.get("finish_reason") == "length"
+        broken_call = any(tc.error for tc in calls)
+        if truncated and (not calls or broken_call) and budget < MAX_TOKENS_CAP:
+            budget = min(MAX_TOKENS_CAP, budget * 3)   # answer was cut off: retry with a bigger budget
+            continue
+        break
+    if not data or not data.get("choices"):
         raise LLMError(f"no choices in response: {str(data)[:200]}")
-    msg = choices[0].get("message") or {}
+    choice = data["choices"][0]
+    msg = choice.get("message") or {}
     content, calls = _parse_message(msg)
+    if not content and not calls and choice.get("finish_reason") == "length":
+        raise LLMError("output limit reached before any visible answer (hidden reasoning used the budget)")
     return Completion(content, calls, spec.label, int((time.time() - t0) * 1000), data.get("usage"), msg)
 
 
 def chat(role: str, messages: list[dict], tools: list[dict] | None = None, json_mode: bool = False,
-         temperature: float = 0.2, max_tokens: int = 1500) -> Completion:
+         temperature: float = 0.2, max_tokens: int = 4000) -> Completion:
     """Call the first usable model in the role's chain, failing over on errors."""
     errors = []
     for spec in chain(role):
@@ -301,7 +347,7 @@ def doctor() -> dict:
             else:
                 seen.add(spec.label)
                 try:
-                    c = call(spec, msgs, tool, timeout=45)
+                    c = call(spec, msgs, tool, max_tokens=800, timeout=45)
                     ok = any(tc.name == "ping" and tc.arguments.get("value") == 42 for tc in c.tool_calls)
                     entry.update({"result": "ok" if ok else "answered, but no correct tool call",
                                   "tool_calling": ok, "latency_ms": c.latency_ms})

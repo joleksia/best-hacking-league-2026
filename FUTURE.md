@@ -44,6 +44,9 @@ Today the communication log is filled by hand (radio, phone, in person, message,
 - Procedures agent on a local first-aid / civil-protection knowledge base (RAG with file + section citations), e.g.
   from the organizers' suggested datasets after a quality check.
 - Shift optimisation over a whole night (assignment solver, e.g. OR-Tools) instead of one-shift-at-a-time ranking.
+- Ability to gather info about nearby shelter sites and info like: capacities
+-  Ability to best guess based on available information and type of situation Supply needs if not provided even after prompting.
+- Ability to add projects which will be the same as incidents.
 
 ## 6. Product
 

@@ -30,8 +30,9 @@ AGENTS: dict[str, dict[str, Any]] = {
     "people": {"domains": ["people"], "title": "People & shifts agent",
                "persona": "You manage staff and volunteers: skills, certificates, trainings, shifts and fatigue. "
                           "Fix fatigue-limit problems by swapping in eligible, rested people (use shift_candidates). "
-                          "Fill missing shift places. If nobody is eligible for a needed skill, propose a short "
-                          "training. Match languages when a shift or task needs one."},
+                          "Fill missing shift places. When the user needs a number of people for an incident, use "
+                          "call_out_volunteers (code picks only eligible, rested people). If nobody is eligible for a "
+                          "needed skill, propose a short training. Match languages when a shift or task needs one."},
     "logistics": {"domains": ["logistics"], "title": "Logistics agent",
                   "persona": "You manage warehouses, stock lots (first expiry, first out), reservations, expiry and "
                              "assets such as generators. Keep life-critical supplies (water, food, infant formula, "
@@ -40,9 +41,11 @@ AGENTS: dict[str, dict[str, Any]] = {
                              "create a task: you cannot record that it happened."},
     "operations": {"domains": ["operations"], "title": "Operations agent",
                    "persona": "You run the operation: tasks and their priority, shelter sites, occupancy and the "
-                              "official PSP refuge points. Assign urgent tasks to the best eligible person "
+                              "official PSP refuge points. When a new incident is reported, create clear tasks for "
+                              "it (severity 4-5 if lives or vulnerable people are at risk; put unconfirmed numbers in "
+                              "the description as unconfirmed). Assign urgent tasks to the best eligible person "
                               "(task_candidates). Record occupancy only when the user states a number. Use "
-                              "find_shelters for overflow; opening a site always needs human approval."},
+                              "find_shelters for overflow or evacuees; opening a site always needs human approval."},
     "reports": {"domains": ["reports"], "title": "Reporting agent",
                 "persona": "You summarise what happened using the project log and computed facts. Cite log entries "
                            "as [#id]. Never add facts that are not in the tools' output."},
@@ -67,8 +70,15 @@ ROUTER = """Choose which agents should handle the user's message in a crisis-coo
 Agents: people (staff, volunteers, skills, certificates, trainings, shifts, fatigue), logistics (stock, warehouses,
 reservations, expiry, generators, fuel), operations (tasks, shelter sites, occupancy, official refuge points,
 status updates), reports (summaries of what happened).
+A report of a NEW incident or need (fire, collapse, flood, evacuation, missing people, "we need N volunteers")
+needs ["operations", "people"]: operations records it as tasks, people calls out and assigns volunteers.
+A question that is only about meaning or how the system works needs just one agent.
 Also detect the language of the message: pl, en, uk or ru.
 Answer with JSON only: {"agents": ["<most relevant>", "<optional second>"], "language": "pl"}"""
+
+INCIDENT_WORDS = ("pożar", "pozar", "ogień", "zawal", "zawał", "gruz", "ewakuac", "powód", "zaginion", "wypadek",
+                  "fire", "collapse", "rubble", "ruins", "evacuat", "flood", "missing", "accident", "incident",
+                  "пожеж", "пожар", "завал", "евакуац", "эвакуац", "повін", "наводн")
 
 KEYWORDS = {
     "people": ("zmęcz", "dyżur", "grafik", "wolontariusz", "szkolen", "umiejęt", "certyfik", "fatigue", "shift",
@@ -85,6 +95,8 @@ Emit = Callable[[dict], None]
 
 def _route_keywords(text: str) -> list[str]:
     low = text.lower()
+    if any(w in low for w in INCIDENT_WORDS):
+        return ["operations", "people"]
     hits = [name for name, words in KEYWORDS.items() if any(w in low for w in words)]
     return hits[:2] or ["operations"]
 
@@ -92,7 +104,7 @@ def _route_keywords(text: str) -> list[str]:
 def route(text: str) -> tuple[list[str], str | None]:
     try:
         c = llm.chat("planner", [{"role": "system", "content": ROUTER}, {"role": "user", "content": text[:2000]}],
-                     json_mode=True, temperature=0.0, max_tokens=120)
+                     json_mode=True, temperature=0.0, max_tokens=600)
         data = llm.extract_json(c.content) or {}
         agents = [a for a in (data.get("agents") or []) if a in AGENTS][:2]
         lang = data.get("language") if data.get("language") in config.LANGS else None
@@ -117,7 +129,7 @@ def _agent_loop(ctx: ToolContext, agent: str, messages: list[dict], emit: Emit, 
     allowed = {s["function"]["name"] for s in tool_list}
     final = ""
     for _ in range(max_steps):
-        c = llm.chat("planner", messages, tools=tool_list, temperature=0.2, max_tokens=1200)
+        c = llm.chat("planner", messages, tools=tool_list, temperature=0.2, max_tokens=4000)
         messages.append(_assistant_msg(c))
         if not c.tool_calls:
             final = c.content

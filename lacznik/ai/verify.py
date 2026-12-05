@@ -52,7 +52,7 @@ def _review_one(role: str, request: str, proposals: list[dict]) -> list[dict]:
     try:
         c = llm.chat(role, [{"role": "system", "content": SYSTEM},
                             {"role": "user", "content": _payload(request, proposals)}],
-                     json_mode=True, temperature=0.0, max_tokens=900)
+                     json_mode=True, temperature=0.0, max_tokens=3000)
     except llm.LLMError as e:
         return [{"id": p["id"], "verifier": role, "model": None, "verdict": "unavailable",
                  "reason": str(e)[:160]} for p in proposals]
