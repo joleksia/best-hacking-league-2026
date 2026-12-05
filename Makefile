@@ -17,8 +17,21 @@ TAG		?= latest
 
 .PHONY : all
 
-all : build run
+all : build run logs
 
+
+.PHONY : re
+
+re : clean all
+
+
+.PHONY : clean
+
+clean : stop rm
+	docker container prune --force
+	docker image rm --force $(TARGET)
+
+# ========
 
 .PHONY : build
 
@@ -45,12 +58,16 @@ rm :
 	fi
 
 
-.PHONY : clean
+.PHONY : stop
 
-clean :
-	docker container rm --force $(TARGET)
-	docker container --force prune
-	docker image rm --force $(TARGET)
+stop :
+	-docker container stop $(TARGET)
+
+
+.PHONY : logs
+
+logs :
+	docker logs --follow $(TARGET)
 
 # ========
 
