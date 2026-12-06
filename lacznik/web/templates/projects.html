@@ -13,7 +13,7 @@
       {% endfor %}
     </table>
   </div>
-  {% if is_staff %}
+  {% if is_supervisor %}
   <form method="post" action="/projects" class="card">
     <h2>{{ _('new_project') }}</h2>
     <label>{{ _('name') }}</label><input name="name" required>

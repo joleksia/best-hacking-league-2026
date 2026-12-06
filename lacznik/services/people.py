@@ -16,24 +16,25 @@ from .. import db, logbook
 from ..i18n import local, t
 from . import ServiceError, notify
 
-SYSTEM_ACTOR = {"id": None, "role": "staff", "full_name": "Łącznik autopilot", "is_ai": True, "ui_lang": "pl"}
+ROLES = ("supervisor", "volunteer")   # two roles only: supervisor = full access
+SYSTEM_ACTOR = {"id": None, "role": "supervisor", "full_name": "Łącznik autopilot", "is_ai": True, "ui_lang": "pl"}
 
 PERSONAL_FIELDS = ("full_name", "phone", "email", "address", "emergency_name", "emergency_phone",
                    "driving_license", "blood_type", "allergies", "languages", "notes")
 
 
 # ---------------------------------------------------------------- authorization
-def is_staff(actor: dict | None) -> bool:
-    return bool(actor) and actor.get("role") in ("admin", "staff")
+def is_supervisor(actor: dict | None) -> bool:
+    return bool(actor) and actor.get("role") == "supervisor"
 
 
-def require_staff(actor: dict | None, lang: str = "pl") -> None:
-    if not is_staff(actor):
+def require_supervisor(actor: dict | None, lang: str = "pl") -> None:
+    if not is_supervisor(actor):
         raise ServiceError(t("err_forbidden", lang))
 
 
-def require_human_staff(actor: dict | None, lang: str = "pl") -> None:
-    require_staff(actor, lang)
+def require_human_supervisor(actor: dict | None, lang: str = "pl") -> None:
+    require_supervisor(actor, lang)
     if actor.get("is_ai"):
         raise ServiceError(t("err_human_only", lang))
 
@@ -97,11 +98,11 @@ def redact(person: dict, skills: list[dict] | None = None) -> dict:
 
 
 def create_person(conn: sqlite3.Connection, data: dict, actor: dict) -> int:
-    require_human_staff(actor, actor_lang(actor))
+    require_human_supervisor(actor, actor_lang(actor))
     if not (data.get("full_name") or "").strip():
         raise ServiceError(t("err_name_required", actor_lang(actor)))
     role = data.get("role", "volunteer")
-    if role == "admin" and actor.get("role") != "admin":
+    if role not in ROLES:
         raise ServiceError(t("err_forbidden", actor_lang(actor)))
     values = {k: (data.get(k) or None) for k in PERSONAL_FIELDS}
     values["full_name"] = data["full_name"].strip()
@@ -122,14 +123,14 @@ def create_person(conn: sqlite3.Connection, data: dict, actor: dict) -> int:
 def update_person(conn: sqlite3.Connection, person_id: int, data: dict, actor: dict) -> None:
     own = actor.get("id") == person_id
     if not own:
-        require_human_staff(actor, actor_lang(actor))
+        require_human_supervisor(actor, actor_lang(actor))
     allowed = set(PERSONAL_FIELDS) | {"ui_lang"}
-    if is_staff(actor) and not actor.get("is_ai"):
+    if is_supervisor(actor) and not actor.get("is_ai"):
         allowed |= {"team_id", "role", "active"}
     values = {k: (v if v != "" else None) for k, v in data.items() if k in allowed}
     if "languages" in values:
         values["languages"] = normalize_langs(values["languages"] or "pl")
-    if values.get("role") == "admin" and actor.get("role") != "admin":
+    if "role" in values and values["role"] not in ROLES:
         raise ServiceError(t("err_forbidden", actor_lang(actor)))
     if "full_name" in values and not values["full_name"]:
         raise ServiceError(t("err_name_required", actor_lang(actor)))
@@ -155,14 +156,14 @@ def set_status(conn: sqlite3.Connection, person_id: int, status: str, actor: dic
     if status not in ("available", "on_shift", "off", "unavailable"):
         raise ServiceError("bad status")
     if actor.get("id") != person_id:
-        require_staff(actor, actor_lang(actor))
+        require_supervisor(actor, actor_lang(actor))
     with db.tx(conn):
         conn.execute("UPDATE people SET status = ? WHERE id = ?", (status, person_id))
 
 
 def set_self_fatigue(conn: sqlite3.Connection, person_id: int, level: int, actor: dict) -> int:
     if actor.get("id") != person_id:
-        require_staff(actor, actor_lang(actor))
+        require_supervisor(actor, actor_lang(actor))
     level = int(level)
     if not 1 <= level <= 5:
         raise ServiceError("fatigue must be 1-5")
@@ -173,7 +174,7 @@ def set_self_fatigue(conn: sqlite3.Connection, person_id: int, level: int, actor
         log_id = logbook.add(conn, "people", t("log_self_fatigue", "pl", name=name, level=level),
                              actor_id=actor.get("id"), actor_label=actor.get("full_name"))
     if level >= 4:
-        notify.send(conn, notify.staff_ids(conn), "n_self_fatigue", level="warning", link=f"/people/{person_id}",
+        notify.send(conn, notify.supervisor_ids(conn), "n_self_fatigue", level="warning", link=f"/people/{person_id}",
                     log_id=log_id, name=name, level_num=level)
     return log_id
 
@@ -215,7 +216,7 @@ def skill_level(conn: sqlite3.Connection, person_id: int, skill_id: int | None, 
 
 def grant_skill(conn: sqlite3.Connection, person_id: int, skill_id: int, actor: dict, *, level: int = 1,
                 source: str = "staff", source_id: int | None = None, expires_at: str | None = None) -> int:
-    require_human_staff(actor, actor_lang(actor))
+    require_human_supervisor(actor, actor_lang(actor))
     level = max(1, min(3, int(level)))
     with db.tx(conn):
         existing = db.row(conn, "SELECT * FROM person_skills WHERE person_id = ? AND skill_id = ?",
@@ -237,7 +238,7 @@ def grant_skill(conn: sqlite3.Connection, person_id: int, skill_id: int, actor: 
 
 
 def revoke_skill(conn: sqlite3.Connection, person_id: int, skill_id: int, actor: dict) -> None:
-    require_human_staff(actor, actor_lang(actor))
+    require_human_supervisor(actor, actor_lang(actor))
     with db.tx(conn):
         conn.execute("DELETE FROM person_skills WHERE person_id = ? AND skill_id = ?", (person_id, skill_id))
         name = db.scalar(conn, "SELECT full_name FROM people WHERE id = ?", (person_id,))
@@ -263,7 +264,7 @@ def certificates(conn: sqlite3.Connection, person_id: int | None = None, status:
 
 def add_certificate(conn: sqlite3.Connection, person_id: int, data: dict, actor: dict) -> int:
     if actor.get("id") != person_id:
-        require_staff(actor, actor_lang(actor))
+        require_supervisor(actor, actor_lang(actor))
     if not (data.get("name") or "").strip():
         raise ServiceError(t("err_name_required", actor_lang(actor)))
     with db.tx(conn):
@@ -276,7 +277,7 @@ def add_certificate(conn: sqlite3.Connection, person_id: int, data: dict, actor:
         name = db.scalar(conn, "SELECT full_name FROM people WHERE id = ?", (person_id,))
         log_id = logbook.add(conn, "training", t("log_cert_added", "pl", name=name, cert=data["name"].strip()),
                              actor_id=actor.get("id"), actor_label=actor.get("full_name"))
-    notify.send(conn, notify.staff_ids(conn), "n_cert_pending", link=f"/people/{person_id}", log_id=log_id,
+    notify.send(conn, notify.supervisor_ids(conn), "n_cert_pending", link=f"/people/{person_id}", log_id=log_id,
                 name=name, cert=data["name"].strip())
     return cid
 
@@ -284,7 +285,7 @@ def add_certificate(conn: sqlite3.Connection, person_id: int, data: dict, actor:
 def verify_certificate(conn: sqlite3.Connection, cert_id: int, approve: bool, actor: dict, note: str = "") -> None:
     """Staff validates a certificate. Approving a certificate linked to a skill grants that skill,
     valid until the certificate's expiry date."""
-    require_human_staff(actor, actor_lang(actor))
+    require_human_supervisor(actor, actor_lang(actor))
     cert = db.row(conn, "SELECT * FROM certificates WHERE id = ?", (cert_id,))
     if not cert:
         raise ServiceError("certificate not found")
@@ -331,7 +332,7 @@ def training(conn: sqlite3.Connection, training_id: int) -> dict | None:
 
 
 def create_training(conn: sqlite3.Connection, data: dict, actor: dict) -> int:
-    require_staff(actor, actor_lang(actor))
+    require_supervisor(actor, actor_lang(actor))
     title = (data.get("title") or "").strip()
     if not title:
         raise ServiceError(t("err_name_required", actor_lang(actor)))
@@ -354,7 +355,7 @@ def create_training(conn: sqlite3.Connection, data: dict, actor: dict) -> int:
 
 def enroll(conn: sqlite3.Connection, training_id: int, person_id: int, actor: dict) -> None:
     if actor.get("id") != person_id:
-        require_staff(actor, actor_lang(actor))
+        require_supervisor(actor, actor_lang(actor))
     tr = db.row(conn, "SELECT * FROM trainings WHERE id = ?", (training_id,))
     if not tr or tr["status"] != "planned":
         raise ServiceError(t("err_training_closed", actor_lang(actor)))
@@ -370,7 +371,7 @@ def enroll(conn: sqlite3.Connection, training_id: int, person_id: int, actor: di
 
 def mark_result(conn: sqlite3.Connection, training_id: int, person_id: int, status: str, actor: dict) -> None:
     """Staff marks a participant. 'passed' grants the training's skill (with expiry if set)."""
-    require_human_staff(actor, actor_lang(actor))
+    require_human_supervisor(actor, actor_lang(actor))
     if status not in ("passed", "failed", "absent", "enrolled"):
         raise ServiceError("bad status")
     tr = db.row(conn, "SELECT * FROM trainings WHERE id = ?", (training_id,))
@@ -395,7 +396,7 @@ def mark_result(conn: sqlite3.Connection, training_id: int, person_id: int, stat
 
 
 def close_training(conn: sqlite3.Connection, training_id: int, actor: dict) -> None:
-    require_staff(actor, actor_lang(actor))
+    require_supervisor(actor, actor_lang(actor))
     with db.tx(conn):
         conn.execute("UPDATE trainings SET status = 'done' WHERE id = ?", (training_id,))
 
@@ -423,7 +424,7 @@ def teams(conn: sqlite3.Connection) -> list[dict]:
 
 
 def create_team(conn: sqlite3.Connection, cluster_id: int, name: str, leader_id: int | None, actor: dict) -> int:
-    require_human_staff(actor, actor_lang(actor))
+    require_human_supervisor(actor, actor_lang(actor))
     if not name.strip():
         raise ServiceError(t("err_name_required", actor_lang(actor)))
     with db.tx(conn):
@@ -435,7 +436,7 @@ def create_team(conn: sqlite3.Connection, cluster_id: int, name: str, leader_id:
 
 def create_cluster(conn: sqlite3.Connection, org_id: int, name: str, sector: str, lead_id: int | None,
                    actor: dict) -> int:
-    require_human_staff(actor, actor_lang(actor))
+    require_human_supervisor(actor, actor_lang(actor))
     if not name.strip():
         raise ServiceError(t("err_name_required", actor_lang(actor)))
     with db.tx(conn):

@@ -3,7 +3,7 @@
 Read tools run immediately and return facts computed from the database.
 Write tools never run immediately: a call becomes a *proposal* which goes through
   1. the deterministic guard (same rules as the services, cannot be talked around),
-  2. two independent verifier models (different model families),
+  2. an independent verifier model (another model family),
   3. the autonomy policy (auto-execute or wait for a human).
 
 Design rule: agents plan, assign and notify. Physical facts (stock moved, fuel added,
@@ -43,6 +43,7 @@ class ToolContext:
     source: str = "chat"          # chat | acp | autopilot | rules
     request_text: str = ""
     evidence: list[dict] = field(default_factory=list)
+    trace: Any = None             # trace.Trace recording why each proposal was made
 
 
 @dataclass
@@ -55,10 +56,11 @@ class Tool:
     required: tuple[str, ...]
     fn: Callable[[ToolContext, dict], Any]
     risk: str = "low"              # low | medium | high (write tools)
-    min_role: str = "staff"        # staff | volunteer
+    min_role: str = "supervisor"   # supervisor | volunteer
     guard: Callable[[ToolContext, dict], list[str]] | None = None
     describe: Callable[[ToolContext, dict], str] | None = None
     facts: Callable[[ToolContext, dict], dict] | None = None
+    on_behalf: bool = False        # records a fact/decision for the supervisor who asked (see tools_admin.py)
 
     def schema(self) -> dict:
         return {"type": "function", "function": {
@@ -91,7 +93,7 @@ def schemas(domains: list[str], actor: dict, include_write: bool = True) -> list
         if tl.kind == "write":
             if not include_write:
                 continue
-            if tl.min_role == "staff" and not ppl.is_staff(actor):
+            if tl.min_role == "supervisor" and not ppl.is_supervisor(actor):
                 continue
         out.append(tl.schema())
     return out
@@ -114,6 +116,10 @@ def _person_brief(conn: sqlite3.Connection, pid: int) -> dict | None:
 
 
 def _name(conn: sqlite3.Connection, pid: Any) -> str:
+    if isinstance(pid, dict) and "$ref" in pid:   # a person created by an earlier step of the plan
+        return str(pid.get("label") or f"(#{pid['$ref']})")
+    if isinstance(pid, str) and not pid.strip().isdigit():
+        return pid                                  # already a name (summary of a step that is not run yet)
     try:
         return db.scalar(conn, "SELECT full_name FROM people WHERE id = ?", (int(pid),)) or f"#{pid}"
     except (TypeError, ValueError):
@@ -131,15 +137,13 @@ def _situation(ctx: ToolContext, a: dict) -> Any:
 @tool(name="list_people", domains=("people",), kind="read",
       description="List staff and volunteers (redacted: no contact or health data) with skills, languages, status "
                   "and current fatigue score 0-100.",
-      params={"role": {"type": "string", "enum": ["staff", "volunteer"]},
+      params={"role": {"type": "string", "enum": ["supervisor", "volunteer"]},
               "skill": {"type": "string", "description": "skill code, e.g. first_aid"},
               "status": {"type": "string", "enum": ["available", "on_shift", "off", "unavailable"]}},
       required=())
 def _list_people(ctx: ToolContext, a: dict) -> Any:
     out = []
     for p in ppl.list_people(ctx.conn, role=a.get("role"), skill_code=a.get("skill"), status=a.get("status")):
-        if p["role"] == "admin":
-            continue
         r = ppl.redact(p)
         r["fatigue"] = fat.fatigue(ctx.conn, p["id"])["score"]
         out.append(r)
@@ -401,8 +405,10 @@ def _g_create_task(ctx: ToolContext, a: dict) -> list[str]:
         v.append(f"unknown skill code {a['required_skill']}")
     if a.get("site_id") and not db.scalar(ctx.conn, "SELECT id FROM sites WHERE id = ?", (int(a["site_id"]),)):
         v.append(f"site {a['site_id']} does not exist")
+    if a.get("project_id") and not _target_project(ctx, a):
+        v.append(f"project {a['project_id']} is not an active project")
     low = title.lower()
-    for x in prj.tasks(ctx.conn, ctx.project_id, open_only=True):
+    for x in prj.tasks(ctx.conn, _target_project(ctx, a), open_only=True):
         other = x["title"].lower()
         if low and (low == other or (len(low) > 12 and (low in other or other in low))):
             v.append(f"duplicate of open task #{x['id']} “{x['title']}”")
@@ -412,7 +418,7 @@ def _g_create_task(ctx: ToolContext, a: dict) -> list[str]:
 
 def _a_create_task(ctx: ToolContext, a: dict, actor: dict) -> Any:
     skill = ppl.skill_by_code(ctx.conn, a["required_skill"]) if a.get("required_skill") else None
-    return prj.create_task(ctx.conn, {"project_id": ctx.project_id, "title": a["title"],
+    return prj.create_task(ctx.conn, {"project_id": _target_project(ctx, a), "title": a["title"],
                                       "description": a.get("description"), "severity": a.get("severity") or 3,
                                       "people_affected": a.get("people_affected") or 0,
                                       "vulnerable": bool(a.get("vulnerable")), "site_id": a.get("site_id"),
@@ -427,6 +433,7 @@ _w("create_task", domains=("operations", "logistics"), risk="medium", min_role="
            "people_affected": {"type": "integer"}, "vulnerable": {"type": "boolean"},
            "required_skill": {"type": "string", "description": "skill code or omit"},
            "site_id": {"type": "integer"}, "language": {"type": "string", "description": "e.g. uk"},
+           "project_id": {"type": "integer", "description": "incident/project id (list_projects); omit = current"},
            "reason": {"type": "string"}},
    required=("title", "severity", "reason"), guard=_g_create_task,
    describe=lambda ctx, a: t("p_create_task", ctx.lang, title=a.get("title", "?"), sev=a.get("severity", 3)),
@@ -505,13 +512,13 @@ _w("swap_shift", domains=("people",), risk="medium",
 
 def _g_relieve(ctx: ToolContext, a: dict) -> list[str]:
     pid = _int(a.get("person_id"), "person_id")
-    open_s = db.row(ctx.conn, "SELECT * FROM work_sessions WHERE person_id = ? AND ends_at IS NULL", (pid,))
-    if not open_s:
+    if not fat.on_duty(ctx.conn, pid):            # checked in, or on a running shift (the schedule is the truth)
         return [t("err_not_on_duty", ctx.lang)]
     if a.get("replacement_person_id"):
-        if not open_s["shift_id"]:
+        cur = fat.current_shift(ctx.conn, pid)
+        if not cur:
             return ["person is on duty without a shift; assign the replacement to a shift instead"]
-        sh = fat.shift(ctx.conn, open_s["shift_id"])
+        sh = fat.shift(ctx.conn, cur)
         return [t("v_" + x, ctx.lang) for x in
                 fat.check_assignment(ctx.conn, sh, int(a["replacement_person_id"]))["violations"]]
     return []
@@ -535,6 +542,16 @@ _w("relieve_person", domains=("people",), risk="medium",
 
 
 # ---- call_out_volunteers (e.g. "we need at least 10 volunteers at ...")
+def _target_project(ctx: ToolContext, a: dict) -> int | None:
+    """Project a write goes to: an explicit active project_id from the agent, else the run's project."""
+    if a.get("project_id"):
+        pid = int(a["project_id"])
+        if db.scalar(ctx.conn, "SELECT id FROM projects WHERE id = ? AND status = 'active'", (pid,)):
+            return pid
+        return None
+    return ctx.project_id
+
+
 def _window(a: dict) -> tuple[str, str]:
     start = db.utcnow() + timedelta(hours=float(a.get("starts_in_hours") or 0))
     end = start + timedelta(hours=float(a.get("duration_h") or 4))
@@ -557,8 +574,8 @@ def _g_call_out(ctx: ToolContext, a: dict) -> list[str]:
         v.append(f"unknown skill code {a['skill_code']}")
     if a.get("site_id") and not db.scalar(ctx.conn, "SELECT id FROM sites WHERE id = ?", (int(a["site_id"]),)):
         v.append(f"site {a['site_id']} does not exist")
-    if not ctx.project_id:
-        v.append("no active project")
+    if not _target_project(ctx, a):
+        v.append(f"project {a.get('project_id')} is not an active project" if a.get("project_id") else "no active project")
     if v:
         return v
     start, end = _window(a)
@@ -584,7 +601,7 @@ def _f_call_out(ctx: ToolContext, a: dict) -> dict:
 def _a_call_out(ctx: ToolContext, a: dict, actor: dict) -> Any:
     start, end = _window(a)
     skill = ppl.skill_by_code(ctx.conn, a["skill_code"]) if a.get("skill_code") else None
-    return fat.call_out(ctx.conn, ctx.project_id, a["title"], int(a["count"]), start, end, actor,
+    return fat.call_out(ctx.conn, _target_project(ctx, a), a["title"], int(a["count"]), start, end, actor,
                         skill_id=skill["id"] if skill else None, language=a.get("language"),
                         site_id=int(a["site_id"]) if a.get("site_id") else None, location=a.get("location", ""),
                         by=actor.get("by"))
@@ -600,7 +617,9 @@ _w("call_out_volunteers", domains=("people", "operations"), risk="medium",
            "skill_code": {"type": "string", "description": "required skill code, or omit"},
            "starts_in_hours": {"type": "number", "description": "0 = now"},
            "duration_h": {"type": "number", "description": "1-12, default 4"},
-           "site_id": {"type": "integer"}, "language": {"type": "string"}, "reason": {"type": "string"}},
+           "site_id": {"type": "integer"}, "language": {"type": "string"},
+           "project_id": {"type": "integer", "description": "incident/project id (list_projects); omit = current"},
+           "reason": {"type": "string"}},
    required=("title", "count", "reason"), guard=_g_call_out,
    describe=lambda ctx, a: t("p_call_out", ctx.lang, n=a.get("count"), title=a.get("title", "?"),
                              loc=a.get("location") or "—"),
@@ -728,51 +747,65 @@ _w("add_status_update", domains=("operations", "reports"), risk="low",
                                                  level=a.get("level") or "info"))
 
 
-# ---- schedule_training (closes skill gaps)
+# ---- schedule_training (closes skill gaps, or any training a supervisor asks for)
+HUMAN_SOURCES = ("chat", "acp", "mcp")
+
+
 def _g_training(ctx: ToolContext, a: dict) -> list[str]:
-    skill = ppl.skill_by_code(ctx.conn, a.get("skill_code") or "")
-    if not skill:
+    skill = ppl.skill_by_code(ctx.conn, a["skill_code"]) if a.get("skill_code") else None
+    if a.get("skill_code") and not skill:
         return [f"unknown skill code {a.get('skill_code')}"]
+    title = (a.get("title") or (skill or {}).get("name") or "").strip()
+    if not title:
+        return [t("err_name_required", ctx.lang)]
     v = []
-    hours = float(a.get("starts_in_hours") or 0)
-    if not 2 <= hours <= 168:
-        v.append("start must be between 2 and 168 hours from now")
-    soon = db.ts(db.utcnow() + timedelta(hours=72))
-    if db.scalar(ctx.conn, "SELECT id FROM trainings WHERE skill_id = ? AND status = 'planned' AND starts_at <= ?",
-                 (skill["id"], soon)):
-        v.append("a training for this skill is already planned in the next 72 h")
-    if a.get("instructor_id") and ppl.skill_level(ctx.conn, int(a["instructor_id"]), skill["id"]) < 2:
+    hours = float(a.get("starts_in_hours") if a.get("starts_in_hours") is not None else 24)
+    human = ctx.source in HUMAN_SOURCES
+    if not (0 if human else 2) <= hours <= 168:
+        v.append("start must be within 168 hours from now" if human else "start must be between 2 and 168 hours from now")
+    if human:   # a person asked for this training: only an identical planned one is a duplicate
+        if db.scalar(ctx.conn, "SELECT id FROM trainings WHERE lower(title) = lower(?) AND status = 'planned'", (title,)):
+            v.append(f"a training “{title}” is already planned")
+    elif skill:  # the autopilot must not stack trainings for the same skill gap
+        soon = db.ts(db.utcnow() + timedelta(hours=72))
+        if db.scalar(ctx.conn, "SELECT id FROM trainings WHERE skill_id = ? AND status = 'planned' AND starts_at <= ?",
+                     (skill["id"], soon)):
+            v.append("a training for this skill is already planned in the next 72 h")
+    if a.get("instructor_id") and skill and ppl.skill_level(ctx.conn, int(a["instructor_id"]), skill["id"]) < 2:
         v.append("instructor needs this skill at level 2 or higher")
     return v
 
 
 def _a_training(ctx: ToolContext, a: dict, actor: dict) -> Any:
-    skill = ppl.skill_by_code(ctx.conn, a["skill_code"])
+    skill = ppl.skill_by_code(ctx.conn, a["skill_code"]) if a.get("skill_code") else None
+    hours = float(a.get("starts_in_hours") if a.get("starts_in_hours") is not None else 24)
     return ppl.create_training(ctx.conn, {
-        "title": a.get("title") or skill["name"], "skill_id": skill["id"], "skill_level": 1,
-        "starts_at": db.ts(db.utcnow() + timedelta(hours=float(a["starts_in_hours"]))),
+        "title": a.get("title") or skill["name"], "skill_id": skill["id"] if skill else None, "skill_level": 1,
+        "starts_at": db.ts(db.utcnow() + timedelta(hours=hours)),
         "duration_h": a.get("duration_h") or 1, "capacity": a.get("capacity") or 10,
         "instructor_id": a.get("instructor_id"), "location": a.get("location"),
         "description": "[AI] " + (a.get("reason") or "")}, actor)
 
 
 _w("schedule_training", domains=("people",), risk="medium",
-   description="PROPOSE a short training to close a skill gap (e.g. no eligible first-aid people). Staff later marks "
-               "who passed; that grants the skill.",
-   params={"skill_code": {"type": "string"}, "title": {"type": "string"}, "starts_in_hours": {"type": "number"},
+   description="PROPOSE a training: one a supervisor asks for, or a short one to close a skill gap (e.g. no eligible "
+               "first-aid people). Passing grants its skill, if it has one. Staff later marks who passed.",
+   params={"skill_code": {"type": "string", "description": "skill it grants; omit if none"},
+           "title": {"type": "string"}, "starts_in_hours": {"type": "number", "description": "default 24"},
            "duration_h": {"type": "number"}, "capacity": {"type": "integer"}, "instructor_id": {"type": "integer"},
            "location": {"type": "string"}, "reason": {"type": "string"}},
-   required=("skill_code", "starts_in_hours", "reason"), guard=_g_training,
+   required=("reason",), guard=_g_training,
    describe=lambda ctx, a: t("p_training", ctx.lang, title=a.get("title") or a.get("skill_code", "?"),
-                             hours=a.get("starts_in_hours")),
-   facts=lambda ctx, a: {"trainings": _list_trainings(ctx, {}),
-                         "people_with_skill": len(ppl.list_people(ctx.conn, skill_code=a.get("skill_code")))}
+                             hours=a.get("starts_in_hours") if a.get("starts_in_hours") is not None else 24),
+   facts=lambda ctx, a: {"request": ctx.request_text[:800], "trainings": _list_trainings(ctx, {}),
+                         "people_with_skill": len(ppl.list_people(ctx.conn, skill_code=a.get("skill_code")))
+                         if a.get("skill_code") else None}
    )(_a_training)
 
 
 # ---- record_occupancy (only from a human report in chat/IDE)
 def _g_occupancy(ctx: ToolContext, a: dict) -> list[str]:
-    if ctx.source not in ("chat", "acp"):
+    if ctx.source not in ("chat", "acp", "mcp"):
         return ["occupancy can only be recorded from a human report"]
     s = db.row(ctx.conn, "SELECT * FROM sites WHERE id = ?", (_int(a.get("site_id"), "site_id"),))
     if not s:
@@ -834,6 +867,96 @@ _w("activate_shelter", domains=("operations",), risk="high",
                                                 team_id=int(a["team_id"]) if a.get("team_id") else None))
 
 
+@tool(name="list_projects", domains=("all",), kind="read",
+      description="Active incidents (each incident is its own project): id, name, place, supervisors, open tasks. "
+                  "Check this before opening a new incident.",
+      params={}, required=())
+def _list_projects(ctx: ToolContext, a: dict) -> Any:
+    return [{"id": p["id"], "name": p["name"], "place": p.get("area"), "supervisors": p.get("supervisor_names"),
+             "open_tasks": p["open_tasks"], "current": p["id"] == ctx.project_id, "since": local(p["starts_at"])}
+            for p in prj.projects(ctx.conn, "active")]
+
+
+# ---- open_incident (one proposal = project + incident task + supplies task + volunteer call-out)
+def _g_open_incident(ctx: ToolContext, a: dict) -> list[str]:
+    from ..services import incidents
+    v = []
+    name = (a.get("name") or "").strip()
+    if not name:
+        v.append(t("err_name_required", ctx.lang))
+    if not 1 <= int(a.get("severity") or 4) <= 5:
+        v.append("severity must be 1-5")
+    if not 0 <= int(a.get("volunteers_needed") or 0) <= 50:
+        v.append("volunteers_needed must be 0-50")
+    if not 1 <= float(a.get("duration_h") or 4) <= 12:
+        v.append("duration must be 1-12 hours")
+    if not 0 <= int(a.get("people_affected") or 0) <= 100000:
+        v.append("people_affected out of range")
+    if a.get("skill_code") and not ppl.skill_by_code(ctx.conn, a["skill_code"]):
+        v.append(f"unknown skill code {a['skill_code']}")
+    for sid in a.get("supervisor_ids") or []:
+        r = db.row(ctx.conn, "SELECT role, active FROM people WHERE id = ?", (int(sid),))
+        if not r or r["role"] != "supervisor" or not r["active"]:
+            v.append(f"person {sid} is not an active supervisor")
+    if not isinstance(a.get("supplies") or [], list):
+        v.append("supplies must be a list of strings")
+    dup = incidents.find_open(ctx.conn, name, a.get("location") or "")
+    if dup:
+        v.append(f"incident already open as project #{dup['id']} “{dup['name']}”: add tasks there (project_id)")
+    if not (a.get("supervisor_ids") or (ctx.actor.get("role") == "supervisor" and ctx.actor.get("id"))
+            or prj.least_loaded_supervisor(ctx.conn)):
+        v.append("no active supervisor to lead the incident")
+    return v
+
+
+def _f_open_incident(ctx: ToolContext, a: dict) -> dict:
+    start = db.utcnow()
+    end = start + timedelta(hours=float(a.get("duration_h") or 4))
+    skill = ppl.skill_by_code(ctx.conn, a["skill_code"]) if a.get("skill_code") else None
+    eligible = [c for c in fat.candidates_for_window(ctx.conn, db.ts(start), db.ts(end), skill["id"] if skill else None,
+                                                     None, limit=200) if c["eligible"]]
+    return {"request": ctx.request_text[:1200],
+            "active_projects": [{"id": p["id"], "name": p["name"], "place": p.get("area")}
+                                for p in prj.projects(ctx.conn, "active")],
+            "requested_by": {"name": ctx.actor.get("full_name"), "role": ctx.actor.get("role")},
+            "volunteers_eligible_now": len(eligible)}
+
+
+def _a_open_incident(ctx: ToolContext, a: dict, actor: dict) -> Any:
+    from ..services import incidents
+    res = incidents.open_incident(ctx.conn, a, actor, requester=ctx.actor, by=actor.get("by"))
+    session = db.scalar(ctx.conn, "SELECT session_id FROM ai_runs WHERE run_id = ?", (ctx.run_id,)) if ctx.run_id else None
+    if session:  # follow-up messages in the same chat go to the new incident
+        with db.tx(ctx.conn):
+            db.set_setting(ctx.conn, f"session_project:{session}", str(res["project_id"]))
+    return res
+
+
+_w("open_incident", domains=("operations",), risk="medium", min_role="volunteer",
+   description="PROPOSE opening a NEW incident as its own project, in one step: project + supervisors, the incident "
+               "task, one supply-delivery task listing every requested item, and a volunteer call-out (only eligible, "
+               "rested people). Use for an incident at a place that has no active project (check list_projects). "
+               "Do not also call create_task or call_out_volunteers for the same incident.",
+   params={"name": {"type": "string", "description": "short incident name, e.g. 'Pożar — The Tide (Wola)'"},
+           "location": {"type": "string", "description": "place / address"},
+           "description": {"type": "string", "description": "what happened; mark unconfirmed numbers as unconfirmed"},
+           "severity": {"type": "integer", "description": "1-5 (5 = lives at risk)"},
+           "people_affected": {"type": "integer"}, "missing_unconfirmed": {"type": "integer"},
+           "vulnerable": {"type": "boolean"},
+           "volunteers_needed": {"type": "integer", "description": "0-50; 0 = no call-out"},
+           "skill_code": {"type": "string", "description": "skill the volunteers need, or omit"},
+           "duration_h": {"type": "number", "description": "call-out length, 1-12 h (default 4)"},
+           "supplies": {"type": "array", "items": {"type": "string"},
+                        "description": "each item with quantity, e.g. 'drinking water: 30 l'"},
+           "supervisor_ids": {"type": "array", "items": {"type": "integer"},
+                              "description": "supervisors to lead it; omit = the requesting supervisor or the least busy"},
+           "reason": {"type": "string"}},
+   required=("name", "location", "severity", "reason"), guard=_g_open_incident,
+   describe=lambda ctx, a: t("p_open_incident", ctx.lang, name=a.get("name", "?"), loc=a.get("location") or "—",
+                             n=int(a.get("volunteers_needed") or 0), s=len(a.get("supplies") or [])),
+   facts=_f_open_incident)(_a_open_incident)
+
+
 def run_read(ctx: ToolContext, name: str, args: dict) -> Any:
     tl = REGISTRY.get(name)
     if not tl or tl.kind != "read":
@@ -843,3 +966,8 @@ def run_read(ctx: ToolContext, name: str, args: dict) -> Any:
 
 def ceil_qty(x: float) -> float:
     return float(math.ceil(x))
+
+
+# supervisor tools (onboarding, records, logistics facts): registered on import
+from . import tools_admin  # noqa: E402  (import at the end: it uses the helpers above)
+ADMIN_TOOLS_MODULE = tools_admin

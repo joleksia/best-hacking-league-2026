@@ -21,7 +21,7 @@ from typing import Any
 from .. import config, db, logbook
 from ..i18n import local, t
 from . import ServiceError, notify
-from .people import actor_lang, require_staff, skill_level
+from .people import actor_lang, require_supervisor, skill_level
 
 Interval = tuple[datetime, datetime]
 
@@ -75,7 +75,10 @@ def _continuous_at(intervals: list[Interval], at: datetime) -> float:
 
 
 def _worked(conn: sqlite3.Connection, person_id: int, now: datetime, since_h: float = 7 * 24) -> list[Interval]:
-    """Actual work sessions; an open session counts until now."""
+    """Time worked so far. Work sessions (check-in/out) where they exist; otherwise the schedule:
+    most volunteers never open the portal, so the past part of a shift they are assigned to counts
+    as worked unless a session for that shift exists. When someone is swapped out or relieved
+    mid-shift, the part already worked is stored as a session (see _keep_worked_part)."""
     since = db.ts(now - timedelta(hours=since_h))
     out: list[Interval] = []
     for r in db.rows(conn, """SELECT starts_at, ends_at FROM work_sessions WHERE person_id = ?
@@ -84,7 +87,61 @@ def _worked(conn: sqlite3.Connection, person_id: int, now: datetime, since_h: fl
         e = db.parse_ts(r["ends_at"]) if r["ends_at"] else now
         if e > s:
             out.append((s, min(e, now) if r["ends_at"] is None else e))
+    for r in db.rows(conn, """SELECT s.starts_at, s.ends_at FROM shift_assignments a JOIN shifts s ON s.id = a.shift_id
+                              WHERE a.person_id = ? AND a.status IN ('assigned', 'done') AND s.starts_at < ?
+                              AND s.ends_at > ? AND NOT EXISTS (SELECT 1 FROM work_sessions w
+                              WHERE w.person_id = a.person_id AND w.shift_id = s.id)""",
+                     (person_id, db.ts(now), since)):
+        s, e = db.parse_ts(r["starts_at"]), min(db.parse_ts(r["ends_at"]), now)
+        if e > s:
+            out.append((s, e))
     return out
+
+
+def current_shift(conn: sqlite3.Connection, person_id: int, now: datetime | None = None) -> int | None:
+    """The shift the person is working now: the checked-in one, else a running assigned shift."""
+    now = now or db.utcnow()
+    open_s = _open_session(conn, person_id)
+    if open_s and open_s["shift_id"]:
+        return open_s["shift_id"]
+    return db.scalar(conn, """SELECT s.id FROM shift_assignments a JOIN shifts s ON s.id = a.shift_id
+                              WHERE a.person_id = ? AND a.status = 'assigned' AND s.starts_at <= ? AND s.ends_at > ?
+                              ORDER BY s.starts_at LIMIT 1""", (person_id, db.ts(now), db.ts(now)))
+
+
+def on_duty(conn: sqlite3.Connection, person_id: int, now: datetime | None = None) -> bool:
+    return _open_session(conn, person_id) is not None or current_shift(conn, person_id, now) is not None
+
+
+def _keep_worked_part(conn: sqlite3.Connection, shift_id: int, person_id: int, now: datetime) -> None:
+    """Before an assignment of a running shift is cancelled, store the part already worked as a
+    session (if there is no check-in for it), so fatigue keeps counting those hours."""
+    sh = db.row(conn, "SELECT project_id, starts_at, ends_at FROM shifts WHERE id = ?", (shift_id,))
+    if not sh or db.parse_ts(sh["starts_at"]) >= now:
+        return
+    if db.scalar(conn, "SELECT 1 FROM work_sessions WHERE person_id = ? AND shift_id = ?", (person_id, shift_id)):
+        return
+    db.insert(conn, "work_sessions", {"person_id": person_id, "project_id": sh["project_id"], "shift_id": shift_id,
+                                      "starts_at": sh["starts_at"],
+                                      "ends_at": db.ts(min(now, db.parse_ts(sh["ends_at"])))})
+
+
+def rest_until(conn: sqlite3.Connection, person_id: int, start: datetime, now: datetime | None = None,
+               exclude_shift_id: int | None = None) -> datetime | None:
+    """If the last work block before `start` was long (>= REST_AFTER_H) and the person went off
+    duty (gap >= BREAK_GAP_H), they need MIN_REST_H of rest: returns when that rest ends, if it is
+    after `start`. Short pauses are handled by the continuous-work limit instead."""
+    now = now or db.utcnow()
+    before = [(s, min(e, start)) for s, e in _timeline(conn, person_id, now, exclude_shift_id) if s < start]
+    blocks = [b for b in _merge(before) if b[1] <= start]
+    if not blocks:
+        return None
+    s, e = blocks[-1]
+    gap = start - e
+    if gap < timedelta(hours=config.BREAK_GAP_H) or e - s < timedelta(hours=config.REST_AFTER_H):
+        return None
+    until = e + timedelta(hours=config.MIN_REST_H)
+    return until if until > start else None
 
 
 def _open_session(conn: sqlite3.Connection, person_id: int) -> dict | None:
@@ -142,7 +199,7 @@ def fatigue(conn: sqlite3.Connection, person_id: int, now: datetime | None = Non
         "hours_24h": round(h24, 1), "continuous_h": round(cont, 1),
         "self": person.get("self_fatigue") if sr else None,
         "hours_7d": round(_overlap_hours(worked, now - timedelta(days=7), now), 1),
-        "on_duty": _open_session(conn, person_id) is not None,
+        "on_duty": on_duty(conn, person_id, now),
     }
 
 
@@ -231,6 +288,8 @@ def check_assignment(conn: sqlite3.Connection, sh: dict, person_id: int, now: da
         violations.append("continuous")
     if start_f["score"] >= config.FATIGUE_RED:
         violations.append("fatigue_red")
+    if rest_until(conn, person_id, start, now, exclude_shift_id=excl):
+        violations.append("rest")
     # taking this shift must not push a later assigned shift over the limits
     with_shift = _timeline(conn, person_id, now, excl) + [(max(start, now), end)]
     for s2, e2 in _planned(conn, person_id, now, exclude_shift_id=excl):
@@ -275,7 +334,7 @@ def candidates_for_shift(conn: sqlite3.Connection, shift_id: int, limit: int = 8
 def _rank(conn: sqlite3.Connection, sh: dict, limit: int, now: datetime) -> list[dict]:
     assigned = {a["person_id"] for a in sh["assigned"]}
     out = []
-    for p in db.rows(conn, "SELECT * FROM people WHERE active = 1 AND role IN ('volunteer','staff')"):
+    for p in db.rows(conn, "SELECT * FROM people WHERE active = 1 AND role = 'volunteer'"):  # supervisors coordinate
         if p["id"] in assigned:
             continue
         chk = check_assignment(conn, sh, p["id"], now)
@@ -292,7 +351,7 @@ def _rank(conn: sqlite3.Connection, sh: dict, limit: int, now: datetime) -> list
 def assign(conn: sqlite3.Connection, shift_id: int, person_id: int, actor: dict, *, by: str | None = None,
            force: bool = False, reason: str = "") -> int:
     """Put a person on a shift. Hard constraints apply; a human staff member may force with a reason."""
-    require_staff(actor, actor_lang(actor))
+    require_supervisor(actor, actor_lang(actor))
     sh = shift(conn, shift_id)
     if not sh:
         raise ServiceError("shift not found")
@@ -319,9 +378,10 @@ def assign(conn: sqlite3.Connection, shift_id: int, person_id: int, actor: dict,
 
 
 def unassign(conn: sqlite3.Connection, shift_id: int, person_id: int, actor: dict, reason: str = "") -> None:
-    require_staff(actor, actor_lang(actor))
+    require_supervisor(actor, actor_lang(actor))
     sh = shift(conn, shift_id)
     with db.tx(conn):
+        _keep_worked_part(conn, shift_id, person_id, db.utcnow())
         cur = conn.execute("UPDATE shift_assignments SET status = 'cancelled' WHERE shift_id = ? AND person_id = ? "
                            "AND status = 'assigned'", (shift_id, person_id))
         if cur.rowcount == 0:
@@ -336,7 +396,7 @@ def unassign(conn: sqlite3.Connection, shift_id: int, person_id: int, actor: dic
 def swap(conn: sqlite3.Connection, shift_id: int, from_person_id: int, to_person_id: int, actor: dict,
          reason: str = "", by: str | None = None) -> dict:
     """Replace one person on a shift with another, atomically. Notifies both and the team leader."""
-    require_staff(actor, actor_lang(actor))
+    require_supervisor(actor, actor_lang(actor))
     sh = shift(conn, shift_id)
     if not sh or not any(a["person_id"] == from_person_id for a in sh["assigned"]):
         raise ServiceError(t("err_not_assigned", actor_lang(actor)))
@@ -347,6 +407,7 @@ def swap(conn: sqlite3.Connection, shift_id: int, from_person_id: int, to_person
     from_name = db.scalar(conn, "SELECT full_name FROM people WHERE id = ?", (from_person_id,))
     to_name = db.scalar(conn, "SELECT full_name FROM people WHERE id = ?", (to_person_id,))
     with db.tx(conn):
+        _keep_worked_part(conn, shift_id, from_person_id, db.utcnow())
         conn.execute("UPDATE shift_assignments SET status = 'cancelled' WHERE shift_id = ? AND person_id = ? "
                      "AND status = 'assigned'", (shift_id, from_person_id))
         db.insert(conn, "shift_assignments", {"shift_id": shift_id, "person_id": to_person_id,
@@ -363,7 +424,7 @@ def swap(conn: sqlite3.Connection, shift_id: int, from_person_id: int, to_person
     leaders = {r["leader_id"] for r in db.rows(
         conn, "SELECT leader_id FROM teams WHERE id IN (SELECT team_id FROM people WHERE id IN (?, ?))",
         (from_person_id, to_person_id)) if r["leader_id"]}
-    staff = set(notify.staff_ids(conn)) | leaders
+    staff = set(notify.supervisor_ids(conn, sh["project_id"])) | leaders
     notify.send(conn, staff - {from_person_id, to_person_id}, "n_shift_swap_staff", level="warning",
                 link=f"/projects/{sh['project_id']}/shifts", log_id=log_id, a=from_name, b=to_name, shift=sh["title"])
     return {"log_id": log_id, "from": from_name, "to": to_name}
@@ -371,7 +432,7 @@ def swap(conn: sqlite3.Connection, shift_id: int, from_person_id: int, to_person
 
 def check_in(conn: sqlite3.Connection, person_id: int, actor: dict, shift_id: int | None = None) -> int:
     if actor.get("id") != person_id:
-        require_staff(actor, actor_lang(actor))
+        require_supervisor(actor, actor_lang(actor))
     if _open_session(conn, person_id):
         raise ServiceError(t("err_already_on_duty", actor_lang(actor)))
     project_id = None
@@ -391,7 +452,7 @@ def check_in(conn: sqlite3.Connection, person_id: int, actor: dict, shift_id: in
 
 def check_out(conn: sqlite3.Connection, person_id: int, actor: dict, reason: str = "") -> None:
     if actor.get("id") != person_id:
-        require_staff(actor, actor_lang(actor))
+        require_supervisor(actor, actor_lang(actor))
     s = _open_session(conn, person_id)
     if not s:
         raise ServiceError(t("err_not_on_duty", actor_lang(actor)))
@@ -433,7 +494,7 @@ def call_out(conn: sqlite3.Connection, project_id: int, title: str, count: int, 
              site_id: int | None = None, location: str = "", by: str | None = None) -> dict:
     """Create a shift for `count` people and fill it with the best eligible candidates (hard rules
     re-checked for each). Returns who was assigned and how many are still missing."""
-    require_staff(actor, actor_lang(actor))
+    require_supervisor(actor, actor_lang(actor))
     full_title = title.strip() + (f" — {location.strip()}" if location and location.strip() else "")
     sid = create_shift(conn, {"project_id": project_id, "site_id": site_id, "title": full_title,
                               "starts_at": starts_at, "ends_at": ends_at, "required_skill_id": skill_id,
@@ -455,13 +516,13 @@ def call_out(conn: sqlite3.Connection, project_id: int, title: str, count: int, 
                          project_id=project_id, actor_id=actor.get("id"), actor_label=actor.get("full_name"),
                          data={"shift_id": sid, "assigned": assigned, "short": short})
     if short > 0:
-        notify.send(conn, notify.staff_ids(conn), "n_call_out_short", level="warning",
+        notify.send(conn, notify.supervisor_ids(conn, project_id), "n_call_out_short", level="warning",
                     link=f"/projects/{project_id}/shifts", log_id=log_id, title=full_title, short=short, need=count)
     return {"shift_id": sid, "assigned": assigned, "short": short, "log_id": log_id}
 
 
 def create_shift(conn: sqlite3.Connection, data: dict, actor: dict) -> int:
-    require_staff(actor, actor_lang(actor))
+    require_supervisor(actor, actor_lang(actor))
     start, end = db.parse_ts(data["starts_at"]), db.parse_ts(data["ends_at"])
     if not start or not end or end <= start:
         raise ServiceError(t("err_bad_times", actor_lang(actor)))
@@ -483,7 +544,11 @@ def board(conn: sqlite3.Connection, now: datetime | None = None) -> list[dict]:
     now = now or db.utcnow()
     out = []
     for p in db.rows(conn, """SELECT p.*, tm.name AS team_name FROM people p LEFT JOIN teams tm ON tm.id = p.team_id
-                              WHERE p.active = 1 AND p.role IN ('volunteer','staff') ORDER BY p.full_name"""):
+                              WHERE p.active = 1 AND (p.role = 'volunteer' OR EXISTS (
+                                  SELECT 1 FROM work_sessions w WHERE w.person_id = p.id AND (w.ends_at IS NULL
+                                  OR w.ends_at > ?)) OR EXISTS (SELECT 1 FROM shift_assignments a JOIN shifts s
+                                  ON s.id = a.shift_id WHERE a.person_id = p.id AND a.status = 'assigned'
+                                  AND s.ends_at > ?)) ORDER BY p.full_name""", (db.ts(now - timedelta(hours=24)), db.ts(now))):
         f = fatigue(conn, p["id"], now)
         nxt = db.row(conn, """SELECT s.id, s.title, s.starts_at, s.ends_at FROM shift_assignments a
                               JOIN shifts s ON s.id = a.shift_id WHERE a.person_id = ? AND a.status = 'assigned'
@@ -524,23 +589,28 @@ def watch(conn: sqlite3.Connection, horizon_h: float = 12, now: datetime | None 
             "violations": chk["violations"], "projected": chk["projected"],
             "replacement": cands[0] if cands else None,
         })
-    # people on duty right now who are red
-    for p in db.rows(conn, "SELECT id, full_name FROM people WHERE active = 1 AND status = 'on_shift'"):
+    # people on duty right now (checked in, or by the schedule) who are red
+    for p in db.rows(conn, """SELECT id, full_name FROM people WHERE active = 1 AND (status = 'on_shift'
+                              OR id IN (SELECT a.person_id FROM shift_assignments a JOIN shifts s ON s.id = a.shift_id
+                              WHERE a.status = 'assigned' AND s.starts_at <= ? AND s.ends_at > ?))""",
+                     (db.ts(now), db.ts(now))):
         f = fatigue(conn, p["id"], now)
         if f["level"] != "red":
             continue
-        open_s = _open_session(conn, p["id"])
-        if open_s and open_s["shift_id"] and (open_s["shift_id"], p["id"]) in seen:
+        cur_id = current_shift(conn, p["id"], now)
+        if cur_id and (cur_id, p["id"]) in seen:
             continue
         repl = None
-        shift_end = db.scalar(conn, "SELECT ends_at FROM shifts WHERE id = ?", (open_s["shift_id"],)) \
-            if open_s and open_s["shift_id"] else None
+        shift_end = db.scalar(conn, "SELECT ends_at FROM shifts WHERE id = ?", (cur_id,)) if cur_id else None
         if shift_end and db.parse_ts(shift_end) > now:  # replacement only for the rest of a running shift
-            cands = [c for c in candidates_for_shift(conn, open_s["shift_id"], limit=5, now=now) if c["eligible"]]
+            cands = [c for c in candidates_for_shift(conn, cur_id, limit=5, now=now) if c["eligible"]]
             repl = cands[0] if cands else None
+        open_s = _open_session(conn, p["id"])
         issues.append({"kind": "relieve", "person_id": p["id"], "person": p["full_name"], "fatigue": f,
-                       "shift_id": open_s["shift_id"] if open_s else None,
-                       "project_id": open_s["project_id"] if open_s else None, "replacement": repl})
+                       "shift_id": cur_id,
+                       "project_id": (open_s or {}).get("project_id") or (db.scalar(
+                           conn, "SELECT project_id FROM shifts WHERE id = ?", (cur_id,)) if cur_id else None),
+                       "replacement": repl})
     return issues
 
 
@@ -548,20 +618,29 @@ def relieve(conn: sqlite3.Connection, person_id: int, actor: dict, reason: str =
             replacement_id: int | None = None, by: str | None = None, check_out_now: bool = True) -> dict:
     """Order someone off duty (fatigue), optionally putting a replacement on their shift.
     AI actors pass check_out_now=False: the person checks out themselves when they actually leave."""
-    require_staff(actor, actor_lang(actor))
+    require_supervisor(actor, actor_lang(actor))
     open_s = _open_session(conn, person_id)
+    cur_id = current_shift(conn, person_id)
     result: dict[str, Any] = {}
-    if replacement_id and open_s and open_s["shift_id"]:
-        sh = shift(conn, open_s["shift_id"])
-        if any(a["person_id"] == person_id for a in sh["assigned"]):
-            result = swap(conn, open_s["shift_id"], person_id, replacement_id, actor, reason, by=by)
-        else:
-            assign(conn, open_s["shift_id"], replacement_id, actor, by=by, reason=reason)
+    if cur_id:
+        sh = shift(conn, cur_id)
+        still_assigned = any(a["person_id"] == person_id for a in sh["assigned"])
+        if replacement_id and still_assigned:
+            result = swap(conn, cur_id, person_id, replacement_id, actor, reason, by=by)
+        elif replacement_id:
+            assign(conn, cur_id, replacement_id, actor, by=by, reason=reason)
+        elif still_assigned:      # off duty without a replacement: the shift is now short (autopilot refills it)
+            with db.tx(conn):
+                _keep_worked_part(conn, cur_id, person_id, db.utcnow())
+                conn.execute("UPDATE shift_assignments SET status = 'cancelled' WHERE shift_id = ? AND person_id = ? "
+                             "AND status = 'assigned'", (cur_id, person_id))
     if open_s and check_out_now:
         check_out(conn, person_id, actor, reason=reason)
     name = db.scalar(conn, "SELECT full_name FROM people WHERE id = ?", (person_id,))
     log_id = logbook.add(conn, "people", t("log_relieved", "pl", name=name, reason=reason or "-"),
-                         project_id=open_s["project_id"] if open_s else None, actor_id=actor.get("id"),
+                         project_id=(open_s or {}).get("project_id") or (db.scalar(
+                             conn, "SELECT project_id FROM shifts WHERE id = ?", (cur_id,)) if cur_id else None),
+                         actor_id=actor.get("id"),
                          actor_label=actor.get("full_name"))
     notify.send(conn, [person_id], "n_relieved", level="warning", log_id=log_id, reason=reason or "-")
     result["log_id"] = log_id

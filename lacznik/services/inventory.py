@@ -16,7 +16,7 @@ from typing import Any
 from .. import config, db, logbook
 from ..i18n import t
 from . import ServiceError
-from .people import actor_lang, require_staff
+from .people import actor_lang, require_supervisor
 
 EPS = 1e-9
 
@@ -118,7 +118,7 @@ def lots(conn: sqlite3.Connection, kind: str | None = None, loc_id: int | None =
 # ---------------------------------------------------------------- movements
 def receive(conn: sqlite3.Connection, item_id: int, kind: str, loc_id: int, qty: float, actor: dict, *,
             expires_on: str | None = None, lot_code: str | None = None, project_id: int | None = None) -> int:
-    require_staff(actor, actor_lang(actor))
+    require_supervisor(actor, actor_lang(actor))
     qty = float(qty)
     if qty <= 0:
         raise ServiceError(t("err_qty_positive", actor_lang(actor)))
@@ -156,7 +156,7 @@ def _take_fefo(conn: sqlite3.Connection, item_id: int, kind: str, loc_id: int, q
 
 def transfer(conn: sqlite3.Connection, item_id: int, qty: float, from_kind: str, from_id: int, to_kind: str,
              to_id: int, actor: dict, *, project_id: int | None = None, reservation_id: int | None = None) -> int:
-    require_staff(actor, actor_lang(actor))
+    require_supervisor(actor, actor_lang(actor))
     lang = actor_lang(actor)
     qty = float(qty)
     if qty <= 0:
@@ -208,7 +208,7 @@ def consume(conn: sqlite3.Connection, item_id: int, site_id: int, qty: float, ac
 
 
 def dispose_lot(conn: sqlite3.Connection, lot_id: int, actor: dict, reason: str = "expired") -> int:
-    require_staff(actor, actor_lang(actor))
+    require_supervisor(actor, actor_lang(actor))
     lot = db.row(conn, "SELECT * FROM stock_lots WHERE id = ?", (lot_id,))
     if not lot or lot["qty"] <= 0:
         raise ServiceError("lot not found")
@@ -244,7 +244,7 @@ def reservations(conn: sqlite3.Connection, status: str | None = "active", projec
 def create_reservation(conn: sqlite3.Connection, item_id: int, qty: float, warehouse_id: int, actor: dict, *,
                        site_id: int | None = None, project_id: int | None = None, priority: int = 3,
                        needed_by: str | None = None, by: str | None = None) -> int:
-    require_staff(actor, actor_lang(actor))
+    require_supervisor(actor, actor_lang(actor))
     lang = actor_lang(actor)
     qty = float(qty)
     if qty <= 0:
@@ -270,7 +270,7 @@ def create_reservation(conn: sqlite3.Connection, item_id: int, qty: float, wareh
 
 
 def fulfill_reservation(conn: sqlite3.Connection, reservation_id: int, actor: dict) -> int:
-    require_staff(actor, actor_lang(actor))
+    require_supervisor(actor, actor_lang(actor))
     r = db.row(conn, "SELECT * FROM reservations WHERE id = ?", (reservation_id,))
     if not r or r["status"] != "active":
         raise ServiceError(t("err_reservation_closed", actor_lang(actor)))
@@ -284,7 +284,7 @@ def fulfill_reservation(conn: sqlite3.Connection, reservation_id: int, actor: di
 
 
 def cancel_reservation(conn: sqlite3.Connection, reservation_id: int, actor: dict) -> None:
-    require_staff(actor, actor_lang(actor))
+    require_supervisor(actor, actor_lang(actor))
     with db.tx(conn):
         conn.execute("UPDATE reservations SET status = 'cancelled' WHERE id = ? AND status = 'active'",
                      (reservation_id,))
@@ -402,7 +402,7 @@ def assets(conn: sqlite3.Connection, project_id: int | None = None) -> list[dict
 
 def move_asset(conn: sqlite3.Connection, asset_id: int, kind: str, loc_id: int, actor: dict, *,
                status: str | None = None, project_id: int | None = None, team_id: int | None = None) -> int:
-    require_staff(actor, actor_lang(actor))
+    require_supervisor(actor, actor_lang(actor))
     _check_location(conn, kind, loc_id)
     a = db.row(conn, "SELECT * FROM assets WHERE id = ?", (asset_id,))
     if not a:
@@ -428,7 +428,7 @@ def move_asset(conn: sqlite3.Connection, asset_id: int, kind: str, loc_id: int, 
 
 def refuel(conn: sqlite3.Connection, asset_id: int, liters: float, from_kind: str, from_id: int, actor: dict) -> int:
     """Take fuel (an item of category 'fuel') from a location and put it in the asset's tank."""
-    require_staff(actor, actor_lang(actor))
+    require_supervisor(actor, actor_lang(actor))
     lang = actor_lang(actor)
     a = db.row(conn, "SELECT * FROM assets WHERE id = ?", (asset_id,))
     if not a or a["fuel_capacity_l"] is None:

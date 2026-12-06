@@ -5,7 +5,7 @@
 <div class="row between">
   <div><h1 style="margin-bottom:.1rem">{{ p.full_name }}</h1>
     <div class="muted">{{ _('role_' ~ p.role) }} · {{ p.team_name or '—' }} · {{ p.org_name }} {{ m.status_badge(p.status, _) }}</div></div>
-  {% if is_staff %}
+  {% if is_supervisor %}
   <div class="btns">
     {% if fatigue.on_duty %}<form method="post" action="/people/{{ p.id }}/checkout" class="inline"><button class="btn sec">⏹ {{ _('check_out') }}</button></form>
     {% else %}<form method="post" action="/people/{{ p.id }}/checkin" class="inline"><button class="btn sec">▶ {{ _('check_in') }}</button></form>{% endif %}
@@ -36,10 +36,10 @@
           <div><label>{{ _('allergies') }}</label><input name="allergies" value="{{ p.allergies or '' }}"></div>
         </div>
       </div>
-      {% if is_staff %}
+      {% if is_supervisor %}
       <div class="fields">
         <div><label>{{ _('team') }}</label><select name="team_id"><option value="">—</option>{% for tm in teams %}<option value="{{ tm.id }}" {{ 'selected' if tm.id == p.team_id }}>{{ tm.name }}</option>{% endfor %}</select></div>
-        <div><label>{{ _('role') }}</label><select name="role">{% for r in ['volunteer','staff'] + (['admin'] if user.role == 'admin' else []) %}<option value="{{ r }}" {{ 'selected' if p.role == r }}>{{ _('role_' ~ r) }}</option>{% endfor %}</select></div>
+        <div><label>{{ _('role') }}</label><select name="role">{% for r in ['volunteer','supervisor'] %}<option value="{{ r }}" {{ 'selected' if p.role == r }}>{{ _('role_' ~ r) }}</option>{% endfor %}</select></div>
       </div>
       {% endif %}
       <label>{{ _('note') }}</label><textarea name="notes">{{ p.notes or '' }}</textarea>
@@ -53,10 +53,10 @@
       {% for s in pskills %}
       <tr><td><b>{{ s.name }}</b> L{{ s.level }}<br><small>{{ _('source') }}: {{ _('src_' ~ s.source) }} · {{ s.granted_by_name or '—' }}</small></td>
         <td><span class="badge {{ 'green' if s.valid else 'red' }}">{{ s.expires_at[:10] if s.expires_at else _('no_expiry') }}</span></td>
-        <td>{% if is_staff %}<form method="post" action="/people/{{ p.id }}/skill/{{ s.skill_id }}/revoke" class="inline"><button class="btn sec sm">✗</button></form>{% endif %}</td></tr>
+        <td>{% if is_supervisor %}<form method="post" action="/people/{{ p.id }}/skill/{{ s.skill_id }}/revoke" class="inline"><button class="btn sec sm">✗</button></form>{% endif %}</td></tr>
       {% else %}<tr><td class="empty">—</td></tr>{% endfor %}
     </table>
-    {% if is_staff %}
+    {% if is_supervisor %}
     <details><summary>{{ _('grant_skill') }}</summary>
       <form method="post" action="/people/{{ p.id }}/skill">
         <div class="fields">
@@ -72,7 +72,7 @@
     {% for c in certs %}
       <div style="padding:.35rem 0;border-bottom:1px solid var(--line)"><b>{{ c.name }}</b> <span class="badge b-{{ c.status }}">{{ _('cs_' ~ c.status) }}</span><br>
         <small>{{ c.issuer or '—' }} · {{ c.number or '' }} · {{ _('expires') }} {{ c.expires_on or '—' }}{% if c.verified_by_name %} · {{ _('verified_by') }} {{ c.verified_by_name }}{% endif %}</small>
-        {% if is_staff and c.status == 'pending' and c.person_id != user.id %}
+        {% if is_supervisor and c.status == 'pending' and c.person_id != user.id %}
         <div class="btns" style="margin-top:.25rem">
           <form method="post" action="/certificates/{{ c.id }}/verify" class="inline"><input type="hidden" name="approve" value="1"><button class="btn ok sm">✓ {{ _('verify') }}</button></form>
           <form method="post" action="/certificates/{{ c.id }}/verify" class="inline"><input type="hidden" name="approve" value="0"><button class="btn danger sm">✗</button></form>

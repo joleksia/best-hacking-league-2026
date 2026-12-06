@@ -4,7 +4,7 @@
 <div class="row between">
   <div><h1 style="margin-bottom:.1rem">{{ tr.title }}</h1>
   <div class="muted">{{ tr.starts_at|lt if tr.starts_at else '—' }} · {{ tr.duration_h }} h · {{ tr.location or '—' }} · {{ _('instructor') }}: {{ tr.instructor_name or '—' }} <span class="badge b-{{ tr.status }}">{{ _('ts_' ~ tr.status) }}</span></div></div>
-  {% if is_staff and tr.status == 'planned' %}<form method="post" action="/trainings/{{ tr.id }}/close"><button class="btn sec">{{ _('close_training') }}</button></form>{% endif %}
+  {% if is_supervisor and tr.status == 'planned' %}<form method="post" action="/trainings/{{ tr.id }}/close"><button class="btn sec">{{ _('close_training') }}</button></form>{% endif %}
 </div>
 <div class="card" style="margin:1rem 0">
   <b>{{ _('grants_skill') }}:</b> {{ tr.skill_name or '—' }} (L{{ tr.skill_level }}){% if tr.validity_days %} · {{ tr.validity_days }} {{ _('days_valid') }}{% endif %}
@@ -15,11 +15,11 @@
   <div class="card span2 table-wrap">
     <h2>{{ _('participants') }}</h2>
     <table>
-      <tr><th>{{ _('person') }}</th><th>{{ _('status') }}</th><th>{{ _('marked_by') }}</th>{% if is_staff %}<th></th>{% endif %}</tr>
+      <tr><th>{{ _('person') }}</th><th>{{ _('status') }}</th><th>{{ _('marked_by') }}</th>{% if is_supervisor %}<th></th>{% endif %}</tr>
       {% for e in tr.enrollments %}
       <tr><td><a href="/people/{{ e.person_id }}">{{ e.full_name }}</a></td><td><span class="badge b-{{ e.status }}">{{ _('es_' ~ e.status) }}</span></td>
         <td><small>{{ e.marked_by_name or '—' }}{% if e.marked_at %} · {{ e.marked_at|lt }}{% endif %}</small></td>
-        {% if is_staff %}<td class="btns">
+        {% if is_supervisor %}<td class="btns">
           {% for st, cls in [('passed', 'ok'), ('failed', 'danger'), ('absent', 'sec')] %}
           <form method="post" action="/trainings/{{ tr.id }}/result" class="inline"><input type="hidden" name="person_id" value="{{ e.person_id }}"><input type="hidden" name="status" value="{{ st }}"><button class="btn {{ cls }} sm">{{ _('es_' ~ st) }}</button></form>
           {% endfor %}
@@ -31,7 +31,7 @@
   <form method="post" action="/trainings/{{ tr.id }}/enroll" class="card">
     <h2>{{ _('enroll') }}</h2>
     <select name="person_id">
-      {% if is_staff %}{% for p in others %}<option value="{{ p.id }}">{{ p.full_name }}</option>{% endfor %}
+      {% if is_supervisor %}{% for p in others %}<option value="{{ p.id }}">{{ p.full_name }}</option>{% endfor %}
       {% else %}<option value="{{ user.id }}">{{ user.full_name }}</option>{% endif %}
     </select>
     <button class="btn" style="margin-top:.6rem">{{ _('enroll') }}</button>

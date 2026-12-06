@@ -17,6 +17,60 @@ UI: dict[str, tuple[str, str, str, str]] = {
                      "Заміна на чергуванні «{shift}»: {a} → {b}", "Замена на дежурстве «{shift}»: {a} → {b}"),
     "p_relieve": ("Zwolnij ze służby: {name} (zastępstwo: {repl})", "Relieve from duty: {name} (replacement: {repl})",
                   "Звільнити з чергування: {name} (заміна: {repl})", "Освободить от дежурства: {name} (замена: {repl})"),
+    "p_open_incident": ("Nowy incydent = nowy projekt: {name} ({loc}); wezwanie {n} os., zaopatrzenie: {s} poz.",
+                        "New incident = new project: {name} ({loc}); call out {n} people, supplies: {s} items",
+                        "Новий інцидент = новий проєкт: {name} ({loc}); виклик {n} ос., запаси: {s} поз.",
+                        "Новый инцидент = новый проект: {name} ({loc}); вызов {n} чел., припасы: {s} поз."),
+    "p_create_person": ("Nowa osoba: {name} ({role}); umiejętności: {skills}", "New person: {name} ({role}); skills: {skills}",
+                        "Нова особа: {name} ({role}); навички: {skills}", "Новый человек: {name} ({role}); навыки: {skills}"),
+    "p_update_person": ("Zmiana danych: {name} ({fields})", "Update record: {name} ({fields})",
+                        "Зміна даних: {name} ({fields})", "Изменение данных: {name} ({fields})"),
+    "p_grant_skill": ("Nadaj umiejętność {skill} (poz. {level}): {name}", "Grant skill {skill} (level {level}): {name}",
+                      "Надати навичку {skill} (рів. {level}): {name}", "Присвоить навык {skill} (ур. {level}): {name}"),
+    "p_revoke_skill": ("Odbierz umiejętność {skill}: {name}", "Revoke skill {skill}: {name}",
+                       "Відкликати навичку {skill}: {name}", "Отозвать навык {skill}: {name}"),
+    "p_verify_cert": ("Certyfikat #{id}: {verdict}", "Certificate #{id}: {verdict}", "Сертифікат #{id}: {verdict}",
+                      "Сертификат #{id}: {verdict}"),
+    "p_attendance": ("Obecność: {name} — {action}", "Attendance: {name} — {action}", "Присутність: {name} — {action}",
+                     "Присутствие: {name} — {action}"),
+    "att_check_in": ("rozpoczął służbę", "started duty", "почав чергування", "начал дежурство"),
+    "att_check_out": ("zszedł ze służby", "went off duty", "завершив чергування", "закончил дежурство"),
+    "att_no_show": ("nie przyszedł", "did not come", "не прийшов", "не пришёл"),
+    "p_enroll": ("Zapisz {n} os. na szkolenie #{id}", "Enrol {n} people in training #{id}",
+                 "Записати {n} ос. на навчання #{id}", "Записать {n} чел. на обучение #{id}"),
+    "p_training_result": ("Szkolenie #{id}: {name} — {result}", "Training #{id}: {name} — {result}",
+                          "Навчання #{id}: {name} — {result}", "Обучение #{id}: {name} — {result}"),
+    "p_task_status": ("Zadanie #{id} „{title}” → {status}", "Task #{id} “{title}” → {status}",
+                      "Завдання #{id} «{title}» → {status}", "Задача #{id} «{title}» → {status}"),
+    "p_create_shift": ("Nowy dyżur: {title}, {n} os., od {start}", "New shift: {title}, {n} people, from {start}",
+                       "Нове чергування: {title}, {n} ос., з {start}", "Новое дежурство: {title}, {n} чел., с {start}"),
+    "p_unassign": ("Zdejmij z dyżuru „{shift}”: {name}", "Remove from shift “{shift}”: {name}",
+                   "Зняти з чергування «{shift}»: {name}", "Снять с дежурства «{shift}»: {name}"),
+    "p_update_site": ("Miejsce {name}: {fields}", "Site {name}: {fields}", "Місце {name}: {fields}", "Место {name}: {fields}"),
+    "p_supervisor_add": ("Dodaj koordynatora {name} do projektu #{project}", "Add supervisor {name} to project #{project}",
+                         "Додати координатора {name} до проєкту #{project}", "Добавить координатора {name} в проект #{project}"),
+    "p_supervisor_remove": ("Usuń koordynatora {name} z projektu #{project}", "Remove supervisor {name} from project #{project}",
+                            "Видалити координатора {name} з проєкту #{project}", "Удалить координатора {name} из проекта #{project}"),
+    "p_close_incident": ("Zamknij incydent: {name}", "Close incident: {name}", "Закрити інцидент: {name}",
+                         "Закрыть инцидент: {name}"),
+    "p_note": ("Wpis do dziennika łączności: {text}", "Communication log entry: {text}", "Запис у журнал зв'язку: {text}",
+               "Запись в журнал связи: {text}"),
+    "p_autopilot": ("Tryb pracy AI: {mode}", "AI working mode: {mode}", "Режим роботи ШІ: {mode}", "Режим работы ИИ: {mode}"),
+    "p_receive": ("Przyjęcie dostawy: {qty} × {item} → {loc}", "Delivery received: {qty} × {item} → {loc}",
+                  "Прийом поставки: {qty} × {item} → {loc}", "Приём поставки: {qty} × {item} → {loc}"),
+    "p_transfer": ("Przesunięcie: {qty} × {item}, {src} → {dst}", "Transfer: {qty} × {item}, {src} → {dst}",
+                   "Переміщення: {qty} × {item}, {src} → {dst}", "Перемещение: {qty} × {item}, {src} → {dst}"),
+    "p_consume": ("Zużycie: {qty} × {item} ({site})", "Used: {qty} × {item} ({site})", "Витрата: {qty} × {item} ({site})",
+                  "Расход: {qty} × {item} ({site})"),
+    "p_reservation_fulfill": ("Rezerwacja #{id} dostarczona", "Reservation #{id} delivered", "Резерв #{id} доставлено",
+                              "Резерв #{id} доставлен"),
+    "p_reservation_cancel": ("Anuluj rezerwację #{id}", "Cancel reservation #{id}", "Скасувати резерв #{id}",
+                             "Отменить резерв #{id}"),
+    "p_dispose": ("Utylizacja partii #{id}", "Dispose of lot #{id}", "Утилізація партії #{id}", "Утилизация партии #{id}"),
+    "p_asset_refuel": ("Tankowanie: {name}, {liters} l z {loc}", "Refuel: {name}, {liters} l from {loc}",
+                       "Заправка: {name}, {liters} л з {loc}", "Заправка: {name}, {liters} л из {loc}"),
+    "p_asset_move": ("Przeniesienie sprzętu: {name} → {loc}", "Move asset: {name} → {loc}",
+                     "Переміщення техніки: {name} → {loc}", "Перемещение техники: {name} → {loc}"),
     "p_call_out": ("Wezwij {n} os.: {title} ({loc})", "Call out {n} people: {title} ({loc})",
                    "Викликати {n} ос.: {title} ({loc})", "Вызвать {n} чел.: {title} ({loc})"),
     "p_notify": ("Powiadomienie do {n} os.: {title}", "Notify {n} people: {title}", "Сповіщення для {n} ос.: {title}",
@@ -190,8 +244,7 @@ UI.update({
                   "Данные людей вымышлены. Пункты укрытия: KG PSP, gdziesieukryc.pl, лицензия CC BY 4.0."),
     "q_shelter_manager": ("Kierownik schronienia", "Shelter manager", "Керівник укриття", "Руководитель укрытия"),
     "role": ("Rola", "Role", "Роль", "Роль"),
-    "role_admin": ("Administrator", "Administrator", "Адміністратор", "Администратор"),
-    "role_staff": ("Personel", "Staff", "Персонал", "Персонал"),
+    "role_supervisor": ("Koordynator", "Supervisor", "Координатор", "Координатор"),
     "role_volunteer": ("Wolontariusz", "Volunteer", "Волонтер", "Волонтёр"),
     "error": ("Błąd", "Error", "Помилка", "Ошибка"),
     # ------------------------------------------------------------ common words
@@ -286,10 +339,10 @@ UI.update({
                         "Водительские права (категории)"),
     "blood_type": ("Grupa krwi", "Blood type", "Група крові", "Группа крови"),
     "allergies": ("Alergie", "Allergies", "Алергії", "Аллергии"),
-    "sensitive_note": ("Dane wrażliwe (zdrowie): widzi je tylko ta osoba i personel. Nigdy nie trafiają do modeli AI.",
-                       "Sensitive (health) data: visible only to this person and staff. Never sent to AI models.",
-                       "Чутливі дані (здоров'я): бачать лише ця особа та персонал. Ніколи не надсилаються моделям ШІ.",
-                       "Чувствительные данные (здоровье): видят только этот человек и персонал. Никогда не передаются моделям ИИ."),
+    "sensitive_note": ("Dane wrażliwe (zdrowie): widzi je tylko ta osoba i koordynatorzy. Nigdy nie trafiają do modeli AI.",
+                       "Sensitive (health) data: visible only to this person and supervisors. Never sent to AI models.",
+                       "Чутливі дані (здоров'я): бачать лише ця особа та координатори. Ніколи не надсилаються моделям ШІ.",
+                       "Чувствительные данные (здоровье): видят только этот человек и координаторы. Никогда не передаются моделям ИИ."),
     "personal_data": ("Dane osobowe", "Personal data", "Особисті дані", "Личные данные"),
     "fatigue": ("Zmęczenie", "Fatigue", "Втома", "Усталость"),
     "continuous": ("bez przerwy", "continuous", "без перерви", "без перерыва"),
@@ -312,10 +365,10 @@ UI.update({
     "add_certificate": ("Dodaj certyfikat", "Add certificate", "Додати сертифікат", "Добавить сертификат"),
     "send_for_verification": ("Wyślij do weryfikacji", "Send for verification", "Надіслати на перевірку",
                               "Отправить на проверку"),
-    "msg_cert_sent": ("Certyfikat wysłany do weryfikacji przez personel.", "Certificate sent to staff for verification.",
-                      "Сертифікат надіслано персоналу на перевірку.", "Сертификат отправлен персоналу на проверку."),
+    "msg_cert_sent": ("Certyfikat wysłany do weryfikacji przez koordynatora.", "Certificate sent to a supervisor for verification.",
+                      "Сертифікат надіслано координатору на перевірку.", "Сертификат отправлен координатору на проверку."),
     "grant_skill": ("Nadaj umiejętność", "Grant skill", "Надати навичку", "Присвоить навык"),
-    "src_staff": ("personel", "staff", "персонал", "персонал"),
+    "src_staff": ("koordynator", "supervisor", "координатор", "координатор"),
     "src_training": ("szkolenie", "training", "навчання", "обучение"),
     "src_certificate": ("certyfikat", "certificate", "сертифікат", "сертификат"),
     "cs_pending": ("do weryfikacji", "pending", "на перевірці", "на проверке"),
@@ -324,13 +377,13 @@ UI.update({
     "certs_to_verify": ("Certyfikaty do weryfikacji", "Certificates to verify", "Сертифікати на перевірку",
                         "Сертификаты на проверку"),
     "verify_hint": ("Zatwierdzenie certyfikatu przypisanego do umiejętności nadaje ją do daty ważności certyfikatu. "
-                    "Tylko człowiek z personelu może zatwierdzać; AI nie ma tego uprawnienia.",
+                    "Tylko koordynator (człowiek) może zatwierdzać; AI nie ma tego uprawnienia.",
                     "Verifying a certificate linked to a skill grants that skill until the certificate expires. Only a "
-                    "human staff member can verify; AI has no permission to do this.",
+                    "human supervisor can verify; AI has no permission to do this.",
                     "Підтвердження сертифіката, пов'язаного з навичкою, надає її до кінця строку дії. Підтверджувати може "
-                    "лише людина з персоналу; ШІ такого права не має.",
+                    "лише координатор (людина); ШІ такого права не має.",
                     "Подтверждение сертификата, связанного с навыком, присваивает его до окончания срока. Подтверждать "
-                    "может только человек из персонала; у ИИ нет такого права."),
+                    "может только координатор (человек); у ИИ нет такого права."),
     "add_person": ("Dodaj osobę", "Add person", "Додати особу", "Добавить человека"),
     "search_name": ("Szukaj po nazwisku", "Search by name", "Пошук за прізвищем", "Поиск по фамилии"),
     "all_roles": ("Wszystkie role", "All roles", "Усі ролі", "Все роли"),
@@ -347,25 +400,25 @@ UI.update({
     "st_cancelled": ("anulowane", "cancelled", "скасоване", "отменена"),
     # ------------------------------------------------------------ organization
     "org_hint": ("Struktura: organizacja → klaster (sektor funkcjonalny, np. Schronienie, Zdrowie, Logistyka — jak "
-                 "klastry ONZ) → zespół (mała grupa z liderem). Personel zarządza wolontariuszami; wolontariusze nie "
+                 "klastry ONZ) → zespół (mała grupa z liderem). Koordynatorzy zarządzają wolontariuszami; wolontariusze nie "
                  "zarządzają innymi.",
                  "Structure: organization → cluster (functional sector such as Shelter, Health, Logistics — like UN "
-                 "clusters) → team (small group with a leader). Staff manage volunteers; volunteers do not manage others.",
+                 "clusters) → team (small group with a leader). Supervisors manage volunteers; volunteers do not manage others.",
                  "Структура: організація → кластер (функціональний сектор, напр. Укриття, Здоров'я, Логістика — як "
-                 "кластери ООН) → команда (мала група з лідером). Персонал керує волонтерами; волонтери не керують іншими.",
+                 "кластери ООН) → команда (мала група з лідером). Координатори керують волонтерами; волонтери не керують іншими.",
                  "Структура: организация → кластер (функциональный сектор, напр. Укрытие, Здоровье, Логистика — как "
-                 "кластеры ООН) → команда (малая группа с лидером). Персонал руководит волонтёрами; волонтёры не "
+                 "кластеры ООН) → команда (малая группа с лидером). Координаторы руководят волонтёрами; волонтёры не "
                  "руководят другими."),
     "new_team": ("Nowy zespół", "New team", "Нова команда", "Новая команда"),
     "new_cluster": ("Nowy klaster", "New cluster", "Новий кластер", "Новый кластер"),
     # ------------------------------------------------------------ trainings
-    "trainings_hint": ("Krótkie szkolenia (np. pierwsza pomoc, kopanie, worki z piaskiem). Personel oznacza, kto "
+    "trainings_hint": ("Krótkie szkolenia (np. pierwsza pomoc, kopanie, worki z piaskiem). Koordynator oznacza, kto "
                        "zaliczył — wtedy umiejętność trafia do profilu (z datą ważności, jeśli ustawiona).",
-                       "Short trainings (e.g. first aid, digging, sandbags). Staff mark who passed — the skill is then "
+                       "Short trainings (e.g. first aid, digging, sandbags). A supervisor marks who passed — the skill is then "
                        "added to the profile (with an expiry date if set).",
-                       "Короткі навчання (напр. перша допомога, копання, мішки з піском). Персонал позначає, хто склав, — "
+                       "Короткі навчання (напр. перша допомога, копання, мішки з піском). Координатор позначає, хто склав, — "
                        "тоді навичка додається до профілю (з терміном дії, якщо задано).",
-                       "Короткие обучения (напр. первая помощь, копка, мешки с песком). Персонал отмечает, кто сдал, — "
+                       "Короткие обучения (напр. первая помощь, копка, мешки с песком). Координатор отмечает, кто сдал, — "
                        "тогда навык добавляется в профиль (со сроком действия, если задан)."),
     "new_training": ("Nowe szkolenie", "New training", "Нове навчання", "Новое обучение"),
     "training_example": ("np. Pierwsza pomoc — kurs podstawowy", "e.g. First aid — basic course",
@@ -499,12 +552,12 @@ UI.update({
     "simulate_outage": ("Symuluj brak chmury", "Simulate cloud outage", "Імітувати відсутність хмари",
                         "Имитировать отсутствие облака"),
     "restore_cloud": ("Przywróć chmurę", "Restore cloud", "Відновити хмару", "Восстановить облако"),
-    "msg_offline_on": ("Chmura odcięta (symulacja). System działa dalej w trybie reguł.",
-                       "Cloud cut off (simulation). The system keeps working in rule mode.",
-                       "Хмару відключено (імітація). Система працює далі в режимі правил.",
-                       "Облако отключено (имитация). Система продолжает работать в режиме правил."),
+    "msg_offline_on": ("Chmura odcięta (symulacja). System działa dalej na modelu lokalnym (Ollama), a bez niego w trybie reguł.",
+                       "Cloud cut off (simulation). The system keeps working on the local model (Ollama), or in rule mode without it.",
+                       "Хмару відключено (імітація). Система працює далі на локальній моделі (Ollama), а без неї — в режимі правил.",
+                       "Облако отключено (имитация). Система продолжает работать на локальной модели (Ollama), а без неё — в режиме правил."),
     "msg_offline_off": ("Chmura przywrócona.", "Cloud restored.", "Хмару відновлено.", "Облако восстановлено."),
-    "run_autopilot": ("Uruchom autopilota", "Run autopilot", "Запустити автопілот", "Запустить автопилот"),
+    "run_autopilot": ("Sprawdź teraz", "Check now", "Перевірити зараз", "Проверить сейчас"),
     "msg_autopilot": ("Autopilot: {res}", "Autopilot: {res}", "Автопілот: {res}", "Автопилот: {res}"),
     "kpi_people_sheltered": ("Osoby w schronieniach", "People sheltered", "Людей в укриттях", "Людей в укрытиях"),
     "kpi_sites": ("miejsc", "sites", "місць", "мест"),
@@ -520,7 +573,7 @@ UI.update({
     "autopilot_last": ("ostatni cykl", "last cycle", "останній цикл", "последний цикл"),
     "aut_manual": ("ręczna", "manual", "ручна", "ручная"),
     "aut_assisted": ("wspomagana", "assisted", "з підтримкою", "с поддержкой"),
-    "aut_auto": ("autonomiczna", "autonomous", "автономна", "автономная"),
+    "aut_auto": ("autopilot", "autopilot", "автопілот", "автопилот"),
     "aut_manual_hint": ("Nic nie dzieje się bez decyzji człowieka.", "Nothing happens without a human decision.",
                         "Нічого не відбувається без рішення людини.", "Ничего не происходит без решения человека."),
     "aut_assisted_hint": ("Działania niskiego ryzyka (np. powiadomienia) wykonują się po weryfikacji; resztę "
@@ -529,14 +582,18 @@ UI.update({
                           "Дії низького ризику (напр. сповіщення) виконуються після перевірки; решту підтверджує людина.",
                           "Действия низкого риска (напр. уведомления) выполняются после проверки; остальное "
                           "подтверждает человек."),
-    "aut_auto_hint": ("Działania niskiego i średniego ryzyka (zamiany dyżurów, rezerwacje, przypisania) wykonują się "
-                      "po weryfikacji; wysokie ryzyko (np. otwarcie miejsca) zawsze czeka na człowieka.",
-                      "Low- and medium-risk actions (shift swaps, reservations, assignments) run after verification; "
-                      "high risk (e.g. opening a site) always waits for a human.",
-                      "Дії низького й середнього ризику (заміни, резерви, призначення) виконуються після перевірки; "
-                      "високий ризик (напр. відкриття місця) завжди чекає на людину.",
-                      "Действия низкого и среднего риска (замены, резервы, назначения) выполняются после проверки; "
-                      "высокий риск (напр. открытие места) всегда ждёт человека."),
+    "aut_auto_hint": ("Domyślnie. Działania niskiego i średniego ryzyka (zamiany dyżurów, wezwania, nowe incydenty, "
+                      "rezerwacje) wykonują się same, gdy weryfikator zatwierdzi — a gdy jest nieosiągalny, wystarczą "
+                      "reguły w kodzie. Wysokie ryzyko (otwarcie miejsca) zawsze czeka na człowieka.",
+                      "Default. Low- and medium-risk actions (shift swaps, call-outs, new incidents, reservations) run "
+                      "by themselves when the verifier approves; when it is unreachable, the code rules are enough. High "
+                      "risk (opening a site) always waits for a human.",
+                      "За замовчуванням. Дії низького й середнього ризику (заміни, виклики, нові інциденти, резерви) "
+                      "виконуються самі, коли перевіряльник підтвердить, а коли він недоступний — достатньо правил у "
+                      "коді. Високий ризик (відкриття місця) завжди чекає на людину.",
+                      "По умолчанию. Действия низкого и среднего риска (замены, вызовы, новые инциденты, резервы) "
+                      "выполняются сами, когда проверяющий подтвердит, а когда он недоступен — достаточно правил в "
+                      "коде. Высокий риск (открытие места) всегда ждёт человека."),
     "alerts": ("Alerty", "Alerts", "Сповіщення", "Оповещения"),
     "no_alerts": ("Brak alertów. 👍", "No alerts. 👍", "Немає сповіщень. 👍", "Нет оповещений. 👍"),
     "lvl_info": ("info", "info", "інфо", "инфо"),
@@ -551,10 +608,10 @@ UI.update({
     "recent_log": ("Ostatnie wpisy", "Recent entries", "Останні записи", "Последние записи"),
     "join_phones": ("Telefony w sieci lokalnej", "Phones on the local network", "Телефони в локальній мережі",
                     "Телефоны в локальной сети"),
-    "join_phones_hint": ("Personel łączy się telefonem przez Wi-Fi tego laptopa lub lokalny router — bez Internetu.",
-                         "Staff join by phone over this laptop's Wi-Fi or a local router — no Internet needed.",
-                         "Персонал підключається телефоном через Wi-Fi цього ноутбука або локальний роутер — без Інтернету.",
-                         "Персонал подключается телефоном через Wi-Fi этого ноутбука или локальный роутер — без Интернета."),
+    "join_phones_hint": ("Koordynatorzy łączą się telefonem przez Wi-Fi tego laptopa lub lokalny router — bez Internetu.",
+                         "Supervisors join by phone over this laptop's Wi-Fi or a local router — no Internet needed.",
+                         "Координатори підключаються телефоном через Wi-Fi цього ноутбука або локальний роутер — без Інтернету.",
+                         "Координаторы подключаются телефоном через Wi-Fi этого ноутбука или локальный роутер — без Интернета."),
     "no_lan": ("Brak adresu w sieci lokalnej.", "No local network address.", "Немає адреси в локальній мережі.",
                "Нет адреса в локальной сети."),
     # ------------------------------------------------------------ map
@@ -645,16 +702,16 @@ UI.update({
     "as2_lost": ("utracony", "lost", "втрачене", "утеряно"),
     # ------------------------------------------------------------ assistant
     "assistant_intro": ("Jestem zespołem agentów AI (ludzie, logistyka, operacje, raporty). Każde moje działanie "
-                        "sprawdzają reguły i dwa niezależne modele, zanim cokolwiek się zmieni. Zapytaj np. kto jest "
+                        "sprawdzają reguły i niezależny model, zanim cokolwiek się zmieni. Zapytaj np. kto jest "
                         "najbardziej zmęczony albo czy wystarczy wody.",
                         "I am a team of AI agents (people, logistics, operations, reports). Every action I propose is "
-                        "checked by rules and two independent models before anything changes. Ask e.g. who is most "
+                        "checked by rules and an independent model before anything changes. Ask e.g. who is most "
                         "tired or whether there is enough water.",
                         "Я — команда агентів ШІ (люди, логістика, операції, звіти). Кожну мою дію перевіряють правила "
-                        "й дві незалежні моделі, перш ніж щось зміниться. Запитайте, напр., хто найбільше втомлений "
+                        "й незалежна модель, перш ніж щось зміниться. Запитайте, напр., хто найбільше втомлений "
                         "або чи вистачить води.",
                         "Я — команда агентов ИИ (люди, логистика, операции, отчёты). Каждое моё действие проверяют "
-                        "правила и две независимые модели, прежде чем что-то изменится. Спросите, напр., кто больше "
+                        "правила и независимая модель, прежде чем что-то изменится. Спросите, напр., кто больше "
                         "всего устал или хватит ли воды."),
     "ask_placeholder": ("Napisz po polsku, angielsku, ukraińsku lub rosyjsku…", "Write in Polish, English, Ukrainian "
                         "or Russian…", "Пишіть польською, англійською, українською або російською…",
@@ -682,14 +739,14 @@ UI.update({
               "Every change is a proposal; rules in code block limit violations.",
               "Кожна зміна — пропозиція; правила в коді блокують порушення лімітів.",
               "Каждое изменение — предложение; правила в коде блокируют нарушение лимитов."),
-    "hiw_4": ("Dwa modele innych rodzin weryfikują ją niezależnie ze świeżymi danymi.",
-              "Two models from other families verify it independently with fresh data.",
-              "Дві моделі інших родин незалежно перевіряють її зі свіжими даними.",
-              "Две модели других семейств независимо проверяют его по свежим данным."),
-    "hiw_5": ("Polityka autonomii decyduje: wykonać czy zapytać człowieka. Wszystko trafia do dziennika.",
-              "The autonomy policy decides: execute or ask a human. Everything goes into the log.",
-              "Політика автономності вирішує: виконати чи запитати людину. Усе потрапляє до журналу.",
-              "Политика автономности решает: выполнить или спросить человека. Всё попадает в журнал."),
+    "hiw_4": ("Model innej rodziny weryfikuje ją niezależnie ze świeżymi danymi.",
+              "A model from another family verifies it independently with fresh data.",
+              "Модель іншої родини незалежно перевіряє її зі свіжими даними.",
+              "Модель другого семейства независимо проверяет его по свежим данным."),
+    "hiw_5": ("Autopilot (domyślnie) wykonuje sam; tryb ręczny pyta koordynatora. Wszystko trafia do dziennika.",
+              "The autopilot (default) acts by itself; manual mode asks a supervisor. Everything goes into the log.",
+              "Автопілот (за замовчуванням) діє сам; ручний режим питає координатора. Усе потрапляє до журналу.",
+              "Автопилот (по умолчанию) действует сам; ручной режим спрашивает координатора. Всё попадает в журнал."),
     "this_run": ("Propozycje w tej rozmowie", "Proposals in this conversation", "Пропозиції в цій розмові",
                  "Предложения в этом разговоре"),
     "thinking": ("agenci pracują…", "agents are working…", "агенти працюють…", "агенты работают…"),
@@ -699,14 +756,14 @@ UI.update({
     "ev_revise": ("poprawka po odrzuceniu", "revision after rejection", "виправлення після відхилення",
                   "исправление после отклонения"),
     # ------------------------------------------------------------ approvals
-    "approvals_hint": ("Propozycje agentów i autopilota, których polityka autonomii ({autonomy}) nie pozwala wykonać "
-                       "samodzielnie, albo co do których weryfikatory się nie zgodzili.",
-                       "Proposals from agents and the autopilot that the autonomy policy ({autonomy}) does not allow "
-                       "to run alone, or where the verifiers disagreed.",
-                       "Пропозиції агентів і автопілота, які політика автономності ({autonomy}) не дозволяє виконати "
-                       "самостійно, або щодо яких перевіряльники не погодилися.",
-                       "Предложения агентов и автопилота, которые политика автономности ({autonomy}) не позволяет "
-                       "выполнить самостоятельно, или по которым проверяющие не согласились."),
+    "approvals_hint": ("Plany AI czekające na decyzję: w trybie ręcznym wszystkie, w trybie autopilota tylko wysokie "
+                       "ryzyko i to, czego weryfikator nie był pewien (tryb: {autonomy}).",
+                       "AI plans waiting for a decision: in manual mode all of them, with the autopilot only high risk "
+                       "and what the verifier was unsure about (mode: {autonomy}).",
+                       "Плани ШІ, що чекають на рішення: у ручному режимі всі, з автопілотом — лише високий ризик і те, "
+                       "у чому перевіряльник не був упевнений (режим: {autonomy}).",
+                       "Планы ИИ, ожидающие решения: в ручном режиме все, с автопилотом — только высокий риск и то, в "
+                       "чём проверяющий не был уверен (режим: {autonomy})."),
     "waiting": ("Czekają", "Waiting", "Чекають", "Ждут"),
     "decided": ("Rozstrzygnięte", "Decided", "Вирішені", "Решённые"),
     "decided_by": ("zdecydował", "decided by", "вирішив", "решил"),
@@ -749,6 +806,152 @@ UI.update({
     "test_models": ("Testuj modele", "Test models", "Перевірити моделі", "Проверить модели"),
     "test_result": ("Wynik testu", "Test result", "Результат перевірки", "Результат проверки"),
     "no_key": ("brak klucza", "no key", "немає ключа", "нет ключа"),
+    "supervisors": ("Koordynatorzy", "Supervisors", "Координатори", "Координаторы"),
+    "add_supervisor": ("koordynator", "supervisor", "координатор", "координатор"),
+    "autopilot_toggle_hint": ("Kliknij, aby przełączyć: autopilot (AI działa sama, reguły w kodzie pilnują limitów) "
+                              "↔ tryb ręczny (każde działanie AI czeka na koordynatora).",
+                              "Click to switch: autopilot (the AI acts by itself, code rules enforce the limits) ↔ "
+                              "manual (every AI action waits for a supervisor).",
+                              "Натисніть, щоб перемкнути: автопілот (ШІ діє сам, правила в коді стежать за лімітами) ↔ "
+                              "ручний режим (кожна дія ШІ чекає на координатора).",
+                              "Нажмите, чтобы переключить: автопилот (ИИ действует сам, правила в коде следят за лимитами) "
+                              "↔ ручной режим (каждое действие ИИ ждёт координатора)."),
+    "msg_autonomy": ("Tryb: {mode}.", "Mode: {mode}.", "Режим: {mode}.", "Режим: {mode}."),
+    "current_incident": ("Incydent:", "Incident:", "Інцидент:", "Инцидент:"),
+    "current_incident_hint": ("Asystent pracuje w tym projekcie. Nowy incydent w innym miejscu AI otworzy jako nowy projekt.",
+                              "The assistant works in this project. A new incident elsewhere is opened by the AI as a new project.",
+                              "Асистент працює в цьому проєкті. Новий інцидент в іншому місці ШІ відкриє як новий проєкт.",
+                              "Ассистент работает в этом проекте. Новый инцидент в другом месте ИИ откроет как новый проект."),
+    "qa_open": ("Asystent AI", "AI assistant", "Асистент ШІ", "Ассистент ИИ"),
+    "qa_placeholder": ("W czym mogę pomóc?", "What can I help you with?", "Чим можу допомогти?", "Чем могу помочь?"),
+    "qa_full": ("Pełny czat", "Full chat", "Повний чат", "Полный чат"),
+    "qa_close": ("Zamknij", "Close", "Закрити", "Закрыть"),
+    "qa_hint": ("Enter — wyślij · Shift+Enter — nowa linia · Ctrl+K — otwórz · Esc — zamknij",
+                "Enter — send · Shift+Enter — new line · Ctrl+K — open · Esc — close",
+                "Enter — надіслати · Shift+Enter — новий рядок · Ctrl+K — відкрити · Esc — закрити",
+                "Enter — отправить · Shift+Enter — новая строка · Ctrl+K — открыть · Esc — закрыть"),
+    "fallback": ("zapasowy", "fallback", "резервна", "резервная"),
+    "fallback_hint": ("Dodany automatycznie: żaden skonfigurowany model tej roli nie ma klucza.",
+                      "Added automatically: no configured model of this role has a key.",
+                      "Додано автоматично: жодна налаштована модель цієї ролі не має ключа.",
+                      "Добавлено автоматически: ни у одной настроенной модели этой роли нет ключа."),
+    # ------------------------------------------------------------ decision trace and plans
+    "ai_log": ("Dziennik decyzji AI", "AI decision log", "Журнал рішень ШІ", "Журнал решений ИИ"),
+    "ai_log_hint": ("Każde polecenie dla AI: których agentów wybrano, jakie fakty agent przeczytał, co zaproponował "
+                    "i dlaczego, co ocenili weryfikatorzy i która reguła zdecydowała. Ślady z propozycjami są "
+                    "podpisane skrótem SHA-256 w czarnej skrzynce.",
+                    "Every request to the AI: which agents were chosen, which facts the agent read, what it proposed "
+                    "and why, what the verifiers said and which rule decided. Traces with proposals are signed with "
+                    "a SHA-256 digest in the black box.",
+                    "Кожен запит до ШІ: яких агентів обрано, які факти агент прочитав, що запропонував і чому, що "
+                    "сказали перевіряльники і яке правило вирішило. Сліди з пропозиціями підписані хешем SHA-256 у "
+                    "чорній скриньці.",
+                    "Каждый запрос к ИИ: каких агентов выбрали, какие факты агент прочитал, что предложил и почему, "
+                    "что сказали проверяющие и какое правило решило. Следы с предложениями подписаны хешем SHA-256 "
+                    "в чёрном ящике."),
+    "why": ("Dlaczego?", "Why?", "Чому?", "Почему?"),
+    "tr_show": ("Pokaż tok rozumowania", "Show reasoning", "Показати міркування", "Показать рассуждения"),
+    "plan_for": ("Plan dla prośby", "Plan for request", "План для запиту", "План для запроса"),
+    "plan_steps": ("Kroki: {n}", "Steps: {n}", "Кроки: {n}", "Шаги: {n}"),
+    "plan_hint": ("Odznacz kroki, których nie chcesz. Każdy krok jest ponownie sprawdzany regułami przy wykonaniu.",
+                  "Untick the steps you don't want. Every step is checked against the rules again when it runs.",
+                  "Зніміть позначку з кроків, які вам не потрібні. Кожен крок знову перевіряється правилами під "
+                  "час виконання.",
+                  "Снимите отметку с ненужных шагов. Каждый шаг повторно проверяется правилами при выполнении."),
+    "btn_approve_selected": ("Zatwierdź zaznaczone", "Approve selected", "Підтвердити вибрані",
+                             "Подтвердить выбранные"),
+    "btn_reject_plan": ("Odrzuć cały plan", "Reject whole plan", "Відхилити весь план", "Отклонить весь план"),
+    "msg_plan_done": ("Wykonano {ok} z {n}.{extra}", "Executed {ok} of {n}.{extra}", "Виконано {ok} з {n}.{extra}",
+                      "Выполнено {ok} из {n}.{extra}"),
+    "msg_plan_rejected": ("Odrzucono kroki: {n}.", "Rejected steps: {n}.", "Відхилено кроків: {n}.",
+                          "Отклонено шагов: {n}."),
+    "msg_plan_none": ("Nie zaznaczono żadnego kroku.", "No step was selected.", "Не вибрано жодного кроку.",
+                      "Не выбрано ни одного шага."),
+    "tr_route": ("Wybór agentów", "Agent choice", "Вибір агентів", "Выбор агентов"),
+    "tr_thought": ("Notatka agenta", "Agent note", "Нотатка агента", "Заметка агента"),
+    "tr_read": ("Odczyt faktów", "Facts read", "Читання фактів", "Чтение фактов"),
+    "tr_proposal": ("Propozycja", "Proposal", "Пропозиція", "Предложение"),
+    "tr_verify": ("Weryfikacja", "Verification", "Перевірка", "Проверка"),
+    "tr_revise": ("Poprawka", "Revision", "Виправлення", "Исправление"),
+    "tr_decision": ("Decyzja reguły", "Policy decision", "Рішення правила", "Решение правила"),
+    "tr_answer": ("Odpowiedź", "Answer", "Відповідь", "Ответ"),
+    "tr_mode": ("Tryb reguł", "Rule mode", "Режим правил", "Режим правил"),
+    "tr_error": ("Błąd narzędzia", "Tool error", "Помилка інструмента", "Ошибка инструмента"),
+    "tr_m_model": ("wybrał model", "chosen by the model", "обрала модель", "выбрала модель"),
+    "tr_m_keywords": ("słowa kluczowe (model nie odpowiedział poprawnie)", "keywords (model gave no valid answer)",
+                      "ключові слова (модель не дала коректної відповіді)",
+                      "ключевые слова (модель не дала корректного ответа)"),
+    "tr_m_fixed": ("ustalone przez wywołującego", "fixed by the caller", "визначено викликачем", "задано вызывающим"),
+    "tr_ok": ("✓ Ślad nienaruszony: zgodny z wpisem #{log} w czarnej skrzynce (SHA-256 {h}…).",
+              "✓ Trace intact: matches black-box entry #{log} (SHA-256 {h}…).",
+              "✓ Слід цілий: збігається із записом #{log} у чорній скриньці (SHA-256 {h}…).",
+              "✓ След цел: совпадает с записью #{log} в чёрном ящике (SHA-256 {h}…)."),
+    "tr_ok_unanchored": ("✓ Ślad zapisany (bez propozycji, więc bez wpisu w czarnej skrzynce).",
+                         "✓ Trace stored (no proposals, so no black-box entry).",
+                         "✓ Слід збережено (без пропозицій, тому без запису в чорній скриньці).",
+                         "✓ След сохранён (без предложений, поэтому без записи в чёрном ящике)."),
+    "tr_bad": ("✗ Ślad NIE zgadza się z czarną skrzynką: mógł zostać zmieniony.",
+               "✗ Trace does NOT match the black box: it may have been changed.",
+               "✗ Слід НЕ збігається з чорною скринькою: його могли змінити.",
+               "✗ След НЕ совпадает с чёрным ящиком: его могли изменить."),
+    "tr_open": ("Przebieg w toku lub przerwany: ślad nie jest jeszcze podpisany.",
+                "Run in progress or interrupted: the trace is not sealed yet.",
+                "Запуск триває або перерваний: слід ще не підписано.",
+                "Запуск идёт или прерван: след ещё не подписан."),
+    "tr_request": ("Prośba", "Request", "Запит", "Запрос"),
+    "tr_when": ("Kiedy", "When", "Коли", "Когда"),
+    "tr_source": ("Źródło", "Source", "Джерело", "Источник"),
+    "tr_status_now": ("Status teraz", "Status now", "Статус зараз", "Статус сейчас"),
+    "tr_download": ("Pobierz JSON", "Download JSON", "Завантажити JSON", "Скачать JSON"),
+    "tr_hidden": ("Rozumowanie modelu (od dostawcy)", "Model reasoning (from the provider)",
+                  "Міркування моделі (від постачальника)", "Рассуждения модели (от провайдера)"),
+    "tr_facts": ("Fakty z bazy dla weryfikatorów", "Database facts given to the verifiers",
+                 "Факти з бази для перевіряльників", "Факты из базы для проверяющих"),
+    "tr_args": ("Argumenty", "Arguments", "Аргументи", "Аргументы"),
+    "tr_result": ("Wynik", "Result", "Результат", "Результат"),
+    "tr_reason": ("Uzasadnienie agenta", "Agent's reason", "Обґрунтування агента", "Обоснование агента"),
+    "tr_no_runs": ("Brak zapisanych przebiegów.", "No runs recorded yet.", "Ще немає записаних запусків.",
+                   "Пока нет записанных запусков."),
+    "dr_guard": ("Zablokowane przez reguły w kodzie (model nie może ich obejść).",
+                 "Blocked by code rules (a model cannot talk around them).",
+                 "Заблоковано правилами в коді (модель не може їх обійти).",
+                 "Заблокировано правилами в коде (модель не может их обойти)."),
+    "dr_both_reject": ("Obaj weryfikatorzy odrzucili → odrzucone.", "Both verifiers rejected → rejected.",
+                       "Обидва перевіряльники відхилили → відхилено.", "Оба проверяющих отклонили → отклонено."),
+    "dr_doubt": ("Weryfikator nie jest pewien → czeka na człowieka.", "The verifier was unsure → waits for a human.",
+                 "Перевіряльник не впевнений → чекає на людину.", "Проверяющий не уверен → ждёт человека."),
+    "dr_verifier_reject": ("Weryfikator odrzucił (po rundzie poprawek agenta) → odrzucone.",
+                           "The verifier rejected it (after the agent's revision round) → rejected.",
+                           "Перевіряльник відхилив (після раунду виправлень агента) → відхилено.",
+                           "Проверяющий отклонил (после раунда исправлений агента) → отклонено."),
+    "dr_manual": ("Autopilot wyłączony (tryb ręczny) → czeka na człowieka.",
+                  "Autopilot is off (manual mode) → waits for a human.",
+                  "Автопілот вимкнено (ручний режим) → чекає на людину.",
+                  "Автопилот выключен (ручной режим) → ждёт человека."),
+    "dr_guard_only": ("Weryfikator niedostępny: reguły w kodzie przeszły, autopilot wykonał bez weryfikacji modelu.",
+                      "Verifier unreachable: the code rules passed and the autopilot ran it without a model check.",
+                      "Перевіряльник недоступний: правила в коді пройдено, автопілот виконав без перевірки моделлю.",
+                      "Проверяющий недоступен: правила в коде пройдены, автопилот выполнил без проверки моделью."),
+    "dr_verified": ("Weryfikator zatwierdził, ryzyko mieści się w autonomii ({mode}) → wykonane.",
+                    "The verifier approved and the risk is within the autonomy level ({mode}) → executed.",
+                    "Перевіряльник підтвердив, ризик у межах автономії ({mode}) → виконано.",
+                    "Проверяющий подтвердил, риск в пределах автономии ({mode}) → выполнено."),
+    "dr_risk_needs_human": ("Ryzyko „{risk}” wymaga człowieka przy autonomii „{mode}” → czeka.",
+                            "Risk “{risk}” needs a human at autonomy level “{mode}” → waits.",
+                            "Ризик «{risk}» потребує людини при автономії «{mode}» → чекає.",
+                            "Риск «{risk}» требует человека при автономии «{mode}» → ждёт."),
+    "dr_rules_offline": ("Propozycja planera reguł (stały kod), bez modeli; ryzyko w granicach → wykonane.",
+                         "Rule-planner proposal (fixed code) without models; risk within limits → executed.",
+                         "Пропозиція планувальника правил (фіксований код) без моделей; ризик у межах → виконано.",
+                         "Предложение планировщика правил (фиксированный код) без моделей; риск в пределах → выполнено."),
+    "dr_one_verifier": ("Odpowiedział tylko jeden weryfikator (zatwierdził); potrzebne są dwa → czeka na człowieka.",
+                        "Only one verifier answered (approved); two are needed → waits for a human.",
+                        "Відповів лише один перевіряльник (підтвердив); потрібно два → чекає на людину.",
+                        "Ответил только один проверяющий (подтвердил); нужно два → ждёт человека."),
+    "dr_no_verifiers": ("Weryfikatory niedostępne: propozycje modelu bez weryfikacji zawsze czekają na człowieka.",
+                        "Verifiers unavailable: model proposals without verification always wait for a human.",
+                        "Перевіряльники недоступні: пропозиції моделі без перевірки завжди чекають на людину.",
+                        "Проверяющие недоступны: предложения модели без проверки всегда ждут человека."),
     "down": ("niedostępny", "down", "недоступний", "недоступен"),
     "fetch_psp": ("Pobierz aktualne dane PSP", "Download current PSP data", "Завантажити актуальні дані PSP",
                   "Загрузить актуальные данные PSP"),
@@ -774,3 +977,9 @@ UI.update({
     "rs_fulfilled": ("zrealizowana", "fulfilled", "виконаний", "выполнен"),
     "rs_cancelled": ("anulowana", "cancelled", "скасований", "отменён"),
 })
+
+
+# assistant pipeline (understand → resolve → decide → plan)
+from .i18n_ai import AI  # noqa: E402
+
+UI.update(AI)

@@ -9,8 +9,9 @@ from __future__ import annotations
 import math
 import sqlite3
 
+
 from .. import db
-from ..i18n import t
+from ..i18n import local, t
 from ..services import fatigue as fat
 from ..services import inventory as inv
 from ..services import notify
@@ -21,10 +22,17 @@ from ..services import situation
 
 
 def plan(conn: sqlite3.Connection, project_id: int | None) -> list[dict]:
-    """Return proposals as dicts {tool, args, rationale}."""
+    """Return proposals as dicts {tool, args, rationale}. The staffing part follows the decision tree in
+    docs/DECISION_TREE.md: relieve red people (with a replacement), swap people who would break a limit,
+    fill short shifts with the best eligible volunteers, and ask supervisors for more volunteers when
+    nobody eligible is left."""
     out: list[dict] = []
+    default_pid = prj.default_project_id(conn)
+    sups = notify.supervisor_ids(conn, project_id)
     # 1) fatigue: swap or relieve with the best eligible replacement
     for issue in fat.watch(conn):
+        if (issue.get("project_id") or default_pid) != project_id:
+            continue
         if issue["kind"] == "swap" and issue["replacement"]:
             r = issue["replacement"]
             out.append({"tool": "swap_shift", "args": {
@@ -41,11 +49,31 @@ def plan(conn: sqlite3.Connection, project_id: int | None) -> list[dict]:
             out.append({"tool": "relieve_person", "args": args, "rationale": "rule: red fatigue on duty"})
         elif issue["kind"] == "swap":
             out.append({"tool": "notify_people", "args": {
-                "person_ids": notify.staff_ids(conn), "level": "warning",
-                "title": f"Brak zastępstwa: {issue['shift']}",
-                "message": f"{issue['person']} przekroczy limity ({', '.join(issue['violations'])}), "
-                           "a nikt uprawniony nie jest wolny. Rozważ zmianę obsady lub szkolenie.",
+                "person_ids": sups, "level": "warning",
+                "title": f"Potrzebny dodatkowy wolontariusz: {issue['shift']}",
+                "message": f"{issue['person']} przekroczy limity ({', '.join(t('v_' + v, 'pl') for v in issue['violations'])}), "
+                           "a nikt uprawniony nie jest wolny. Ściągnij dodatkowego wolontariusza albo skróć dyżur.",
                 "reason": "brak uprawnionego zastępstwa"}, "rationale": "rule: fatigue without replacement"})
+    # 1b) short shifts (running or starting soon): fill every missing place at once with the best total score
+    #     (Hungarian assignment, decide.fill_shifts); ask supervisors for more volunteers for what is left
+    from . import decide
+    taken = {o["args"].get("to_person_id") or o["args"].get("replacement_person_id") for o in out}
+    short_ids = decide.short_shifts(conn, project_id)
+    assigned, shortfalls = decide.fill_shifts(conn, short_ids, "pl") if short_ids else ([], [])
+    for a in assigned:
+        if a["person_id"] in taken:
+            continue
+        out.append({"tool": "assign_shift", "args": {"shift_id": a["shift_id"], "person_id": a["person_id"],
+                                                     "reason": a["why"][:500]},
+                    "rationale": "rule: fill short shift (optimal assignment)"})
+    now = db.utcnow()
+    for sf in shortfalls:
+        out.append({"tool": "notify_people", "args": {
+            "person_ids": sups, "level": "critical" if sf["starts_at"] <= db.ts(now) else "warning",
+            "title": f"Potrzeba {sf['missing']} wolontariuszy: {sf['title']}",
+            "message": f"Dyżur od {local(sf['starts_at'], '%d.%m %H:%M')}: brakuje {sf['missing']} osób i nikt więcej "
+                       f"nie spełnia warunków ({sf['why']}). Ściągnij dodatkowych wolontariuszy.",
+            "reason": f"brakuje {sf['missing']} osób, brak uprawnionych kandydatów"}, "rationale": "rule: request volunteers"})
     # 2) supplies below 24 h at a site, no reservation yet -> reserve from the warehouse with most available
     if project_id:
         for s in prj.sites(conn, project_id, open_only=True):
@@ -87,7 +115,7 @@ def plan(conn: sqlite3.Connection, project_id: int | None) -> list[dict]:
                     if p["id"] != s["shelter_id"]][:3]
             if near:
                 out.append({"tool": "notify_people", "args": {
-                    "person_ids": notify.staff_ids(conn), "level": "warning",
+                    "person_ids": sups, "level": "warning",
                     "title": f"{s['name']}: {s['occupancy']}/{s['capacity']}",
                     "message": "Najbliższe punkty PSP: " + "; ".join(f"{p['address']} ({p['distance_km']} km, "
                                                                      f"{p['availability']}, {p['id']})" for p in near),
@@ -106,7 +134,7 @@ def chat_answer(conn: sqlite3.Connection, project_id: int | None, lang: str, act
         lines.append(t("rules_alerts", lang))
         for a in alerts[:8]:
             lines.append(f"- {situation.render(a, lang)}")
-    if ppl.is_staff(actor):
+    if ppl.is_supervisor(actor):
         pend = db.scalar(conn, "SELECT COUNT(*) FROM proposals WHERE status = 'pending'") or 0
         lines.append(t("rules_pending", lang, n=pend))
     lines.append(t("rules_footer", lang))

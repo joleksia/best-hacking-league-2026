@@ -6,16 +6,16 @@
 <span class="badge b-{{ status }}">{{ _('st_' ~ status) }}</span>
 {%- endmacro %}
 
-{% macro proposal_card(p, _, can_decide=False) -%}
+{% macro proposal_card(p, _, can_decide=False, hide_verdicts=False) -%}
 <div class="proposal {{ p.status }}">
   <div class="row between"><span class="sum">#{{ p.id }} · {{ p.summary }}</span>
     <span class="row"><span class="badge b-{{ p.status }}">{{ _('ps_' ~ p.status) }}</span><span class="badge">{{ _('risk') }}: {{ _('risk_' ~ p.risk) }}</span><span class="badge">{{ p.source }}</span></span></div>
   {% if p.rationale %}<div class="muted" style="font-size:.85rem;margin-top:.25rem">{{ p.rationale[:400] }}</div>{% endif %}
   {% if p.guard_list %}<div style="color:var(--red);font-size:.85rem;margin-top:.25rem">⛔ {{ p.guard_list|join('; ') }}</div>{% endif %}
-  {% if p.verdict_list %}
+  {% if p.verdict_list and not hide_verdicts %}
   <div class="verdicts">{% for v in p.verdict_list %}<span class="verdict {{ v.verdict }}" title="{{ v.model or '' }}">{{ v.verifier }}: {{ _('vd_' ~ v.verdict) }}{% if v.reason %} — {{ v.reason }}{% endif %}</span>{% endfor %}</div>
   {% endif %}
-  <div class="muted" style="font-size:.75rem">{{ p.ts|lt }}{% if p.decided_by %} · {{ _('decided_by') }}: {{ p.decided_by }}{% endif %}</div>
+  <div class="muted" style="font-size:.75rem">{{ p.ts|lt }}{% if p.decided_by %} · {{ _('decided_by') }}: {{ p.decided_by }}{% endif %}{% if p.has_trace %} · <a href="/ai/runs/{{ p.run_id }}#p{{ p.id }}">{{ _('why') }}</a>{% endif %}</div>
   {% if can_decide and p.status == 'pending' %}
   <div class="btns" style="margin-top:.4rem">
     <form method="post" action="/proposals/{{ p.id }}/approve" class="inline"><button class="btn ok sm">✓ {{ _('btn_approve') }}</button></form>

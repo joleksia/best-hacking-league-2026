@@ -15,11 +15,9 @@ ASSETS_DIR = PACKAGE_DIR / "assets"
 DATA_DIR = Path(os.environ.get("LACZNIK_DATA_DIR", REPO_DIR / "data"))
 
 
-def load_dotenv(path: Path | None = None) -> None:
-    """Minimal .env loader (KEY=VALUE lines). Existing env vars win."""
-    path = path or (REPO_DIR / ".env")
-    if not path.exists():
-        return
+def parse_dotenv(path: Path) -> list[tuple[str, str]]:
+    """KEY=VALUE lines of a .env file, in order. Quotes are optional; ' #' starts a trailing comment."""
+    out = []
     for raw in path.read_text(encoding="utf-8").splitlines():
         line = raw.strip()
         if not line or line.startswith("#") or "=" not in line:
@@ -34,6 +32,18 @@ def load_dotenv(path: Path | None = None) -> None:
             hash_pos = value.find(" #")
             if hash_pos != -1:
                 value = value[:hash_pos].rstrip()
+            elif value.startswith("#"):
+                value = ""
+        out.append((key, value))
+    return out
+
+
+def load_dotenv(path: Path | None = None) -> None:
+    """Minimal .env loader. Existing env vars win; for a key listed twice the first line wins."""
+    path = path or (REPO_DIR / ".env")
+    if not path.exists():
+        return
+    for key, value in parse_dotenv(path):
         os.environ.setdefault(key, value)
 
 
@@ -73,6 +83,9 @@ MAX_CONTINUOUS_H = env_float("LACZNIK_MAX_CONTINUOUS_H", 8.0)  # hours without a
 FATIGUE_AMBER = env_int("LACZNIK_FATIGUE_AMBER", 50)
 FATIGUE_RED = env_int("LACZNIK_FATIGUE_RED", 80)
 BREAK_GAP_H = 1.0  # a gap shorter than this does not reset continuous work
+REST_AFTER_H = env_float("LACZNIK_REST_AFTER_H", 6.0)   # a work block this long requires a long rest afterwards
+MIN_REST_H = env_float("LACZNIK_MIN_REST_H", 8.0)       # length of that rest before the next shift
+SHIFT_LOOKAHEAD_H = env_float("LACZNIK_SHIFT_LOOKAHEAD_H", 12.0)  # autopilot fills shifts starting this soon
 
 # --- Stock forecast thresholds (hours of supply left)
 STOCK_CRITICAL_H = env_float("LACZNIK_STOCK_CRITICAL_H", 12.0)
@@ -84,7 +97,8 @@ GENERATOR_LOW_H = env_float("LACZNIK_GENERATOR_LOW_H", 6.0)
 AUTOPILOT_INTERVAL_S = env_int("LACZNIK_AUTOPILOT_INTERVAL", 300)
 AUTOPILOT_ENABLED = env("LACZNIK_AUTOPILOT", "1") == "1"
 LLM_TIMEOUT_S = env_float("LACZNIK_LLM_TIMEOUT", 60.0)
-MAX_AGENT_STEPS = env_int("LACZNIK_MAX_AGENT_STEPS", 6)
+LOCAL_LLM_TIMEOUT_S = env_float("LACZNIK_LOCAL_LLM_TIMEOUT", 180.0)  # an 8B model on a laptop CPU is slow
+MAX_PROPOSALS_PER_RUN = env_int("LACZNIK_MAX_PROPOSALS", 20)  # steps one chat/IDE/MCP request may plan
 
 # --- Web
 HOST = env("LACZNIK_HOST", "0.0.0.0")

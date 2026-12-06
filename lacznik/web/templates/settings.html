@@ -2,6 +2,10 @@
 {% block title %}{{ _('nav_settings') }}{% endblock %}
 {% block content %}
 <h1>{{ _('nav_settings') }}</h1>
+<div class="card" style="margin-bottom:1rem"><div class="card-head"><h2>🧭 {{ _('ai_log') }}</h2><a class="btn sm" href="/ai/runs">{{ _('open') }} →</a></div>
+  <small class="muted">{{ _('ai_log_hint') }}</small></div>
+<div class="card" style="margin-bottom:1rem"><h2>🎤 {{ _('stt_title') }}</h2>
+  <ol style="margin:.2rem 0 0;padding-left:1.2rem;font-size:.9rem">{% for e in stt %}<li>{{ _('stt_tier_' ~ e.tier) }}{% if e.engine != '—' %} · <span class="mono">{{ e.engine }}</span>{% endif %}</li>{% endfor %}</ol></div>
 <div class="grid g2">
   <form method="post" action="/settings" class="card">
     <h2>{{ _('autonomy') }}</h2>
@@ -20,9 +24,9 @@
     <small class="muted">{{ _('models_hint') }}</small>
     <table style="margin-top:.5rem">
       <tr><th>{{ _('role') }}</th><th>{{ _('model') }}</th><th>{{ _('state') }}</th></tr>
-      {% for role in ['planner', 'verifier_1', 'verifier_2', 'reporter'] %}
+      {% for role in ['planner', 'verifier_1', 'reporter'] %}
         {% for s in llm[role] %}
-        <tr><td>{{ role if loop.first else '' }}</td><td class="mono">{{ s.model }}{% if s.local %} <span class="badge blue">local</span>{% endif %}</td>
+        <tr><td>{{ role if loop.first else '' }}</td><td class="mono">{{ s.model }}{% if s.local %} <span class="badge blue">local</span>{% endif %}{% if s.fallback %} <span class="badge amber" title="{{ _('fallback_hint') }}">{{ _('fallback') }}</span>{% endif %}</td>
           <td>{% if not s.configured %}<span class="badge">{{ _('no_key') }}</span>{% elif s.usable %}<span class="badge green">OK</span>{% else %}<span class="badge red">{{ _('down') }}</span>{% endif %}
             {% if s.last and s.last.error %}<br><small class="muted">{{ s.last.error[:120] }}</small>{% elif s.last %}<br><small class="muted">{{ s.last.latency_ms }} ms</small>{% endif %}</td></tr>
         {% endfor %}

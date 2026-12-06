@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "lacznik": {
+      "command": "python",
+      "args": ["-m", "lacznik", "mcp"],
+      "env": {
+        "PYTHONPATH": "/path/to/best-hacking-league-2026",
+        "LACZNIK_DB": "/path/to/best-hacking-league-2026/data/lacznik.db",
+        "LACZNIK_MCP_USER": "Ewa Zielińska",
+        "PYTHONIOENCODING": "utf-8"
+      }
+    }
+  }
+}

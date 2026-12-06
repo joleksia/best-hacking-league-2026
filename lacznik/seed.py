@@ -33,19 +33,22 @@ CENTER = (52.1935, 21.0345)  # Mokotów
 SKILLS = [
     ("first_aid", "Pierwsza pomoc", "medical"), ("driving_b", "Prawo jazdy kat. B", "transport"),
     ("driving_c", "Prawo jazdy kat. C", "transport"), ("generator", "Obsługa agregatu prądotwórczego", "technical"),
-    ("psych", "Wsparcie psychologiczne", "care"), ("sandbags", "Umacnianie, worki z piaskiem, kopanie", "field"),
+    ("psych", "Wsparcie psychologiczne", "care"), ("sandbags", "Umacnianie wałów, worki z piaskiem", "field"),
+    ("digging", "Kopanie, prace ziemne", "field"),
     ("radio", "Łączność radiowa", "comms"), ("interpreter_uk", "Tłumaczenie PL–UA", "care"),
+    ("interpreter_en", "Tłumaczenie PL–EN", "care"), ("interpreter_ru", "Tłumaczenie PL–RU", "care"),
+    ("interpreter_de", "Tłumaczenie PL–DE", "care"),
     ("cooking", "Żywienie zbiorowe", "care"), ("registration", "Rejestracja osób w schronieniu", "care"),
 ]
 
 # name, role, team key, languages, driving, blood, allergies, skills {code: level}
 PEOPLE = [
-    ("Ewa Zielińska", "admin", None, "pl,en", "B", "A Rh+", "", {"radio": 2}),
-    ("Tomasz Wójcik", "staff", "shelter_a", "pl,en", "B", "0 Rh+", "", {"first_aid": 2, "registration": 2}),
-    ("Agnieszka Lewandowska", "staff", "shelter_b", "pl,ru", "B", "B Rh-", "orzechy", {"registration": 2, "psych": 1}),
-    ("Piotr Kamiński", "staff", "logistics", "pl,en", "B,C", "A Rh-", "", {"driving_c": 2, "generator": 2}),
-    ("Maria Dąbrowska", "staff", "medical", "pl,en,de", "B", "0 Rh-", "penicylina", {"first_aid": 3, "psych": 2}),
-    ("Oksana Melnyk", "staff", "shelter_b", "pl,uk,ru", "", "AB Rh+", "", {"interpreter_uk": 3, "psych": 1}),
+    ("Ewa Zielińska", "supervisor", None, "pl,en", "B", "A Rh+", "", {"radio": 2}),
+    ("Tomasz Wójcik", "supervisor", "shelter_a", "pl,en", "B", "0 Rh+", "", {"first_aid": 2, "registration": 2}),
+    ("Agnieszka Lewandowska", "supervisor", "shelter_b", "pl,ru", "B", "B Rh-", "orzechy", {"registration": 2, "psych": 1}),
+    ("Piotr Kamiński", "supervisor", "logistics", "pl,en", "B,C", "A Rh-", "", {"driving_c": 2, "generator": 2}),
+    ("Maria Dąbrowska", "supervisor", "medical", "pl,en,de", "B", "0 Rh-", "penicylina", {"first_aid": 3, "psych": 2}),
+    ("Oksana Melnyk", "supervisor", "shelter_b", "pl,uk,ru", "", "AB Rh+", "", {"interpreter_uk": 3, "psych": 1}),
     ("Anna Kowalska", "volunteer", "shelter_a", "pl,en", "B", "A Rh+", "", {"first_aid": 1, "registration": 1}),
     ("Ołeh Kowalenko", "volunteer", "medical", "uk,ru,pl", "B", "0 Rh+", "", {"driving_b": 2}),
     ("Kacper Mazur", "volunteer", "transport", "pl", "B", "B Rh+", "", {"driving_b": 2, "sandbags": 2}),
@@ -258,7 +261,9 @@ def seed(conn: sqlite3.Connection, now: datetime | None = None) -> dict:
         with db.tx(conn):  # a small ration lot that is already past its date (found in the shelter's own store)
             db.insert(conn, "stock_lots", {"item_id": W["food"], "location_kind": "site", "location_id": sites["A"],
                                            "qty": 10, "lot_code": "SKLEPIK-01",
-                                           "expires_on": (H - timedelta(days=1)).date().isoformat()})
+                                           # 2 days back: already expired when the seed's earlier events run
+                                           # (1 day back was still valid before 13:00 UTC and got used up)
+                                           "expires_on": (H - timedelta(days=2)).date().isoformat()})
     ev(-13, stock_sites)
 
     def assets() -> None:

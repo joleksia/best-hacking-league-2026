@@ -7,6 +7,7 @@ the map, the assistant chat and notification polling.
 from __future__ import annotations
 
 import io
+import json
 import logging
 import secrets
 import threading
@@ -17,14 +18,14 @@ from functools import partial
 from typing import Any
 from urllib.parse import quote, unquote
 
-from fastapi import Depends, FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from .. import __version__, config, db, logbook
 from ..__main__ import _lan_ips
-from ..ai import agents, autopilot, llm, proposals, reporter
+from ..ai import autopilot, llm, pipeline, proposals, reporter, trace
 from ..i18n import LANG_NAMES, local, t
 from ..services import ServiceError
 from ..services import fatigue as fat
@@ -35,12 +36,15 @@ from ..services import projects as prj
 from ..services import reports as rep
 from ..services import shelters as shl
 from ..services import situation
+from ..services import speech
 
 log = logging.getLogger("lacznik.web")
 WEB_DIR = config.PACKAGE_DIR / "web"
 templates = Jinja2Templates(directory=str(WEB_DIR / "templates"))
 templates.env.filters["lt"] = lambda v, fmt="%d.%m %H:%M": local(v, fmt)
 templates.env.filters["n"] = lambda v: inv._fmt(float(v)) if v is not None else "—"
+templates.env.filters["pj"] = lambda v, indent=1: json.dumps(v, ensure_ascii=False, default=str,
+                                                             indent=indent or None)
 DEMO = config.env("LACZNIK_DEMO", "1") == "1"
 _loop: autopilot.Loop | None = None
 
@@ -99,14 +103,9 @@ def current_user(request: Request, conn=Depends(get_conn)) -> dict:
     return person
 
 
-def staff_user(user: dict = Depends(current_user)) -> dict:
-    if user["role"] not in ("admin", "staff"):
-        raise HTTPException(403, t("err_forbidden", user["ui_lang"]))
-    return user
-
-
-def admin_user(user: dict = Depends(current_user)) -> dict:
-    if user["role"] != "admin":
+def supervisor_user(user: dict = Depends(current_user)) -> dict:
+    """Two roles only: supervisor (full access) and volunteer."""
+    if user["role"] != "supervisor":
         raise HTTPException(403, t("err_forbidden", user["ui_lang"]))
     return user
 
@@ -116,7 +115,7 @@ def render(request: Request, name: str, ctx: dict, user: dict | None = None, con
     base: dict[str, Any] = {
         "request": request, "user": user, "lang": lang, "_": partial(t, lang=lang), "LANGS": LANG_NAMES,
         "flash": unquote(request.cookies.get("lz_flash", "")), "flash_kind": request.cookies.get("lz_flash_kind", "ok"),
-        "demo": DEMO, "version": __version__, "is_staff": ppl.is_staff(user) if user else False,
+        "demo": DEMO, "version": __version__, "is_supervisor": ppl.is_supervisor(user) if user else False,
     }
     if user and conn is not None:
         base["unread"] = len(notify.unread(conn, user["id"]))
@@ -151,6 +150,7 @@ def act(request: Request, fn, ok_msg: str = "✓", to: str | None = None) -> Red
 
 
 def ai_status(conn) -> dict:
+    llm.sync_cloud_switch(conn)
     forced = db.get_setting(conn, "ai_mode", "auto") == "rules"
     planner = llm.chain("planner")
     usable = [s for s in planner if llm._usable(s)]
@@ -159,7 +159,8 @@ def ai_status(conn) -> dict:
     else:
         mode = "local" if usable[0].local else "cloud"
     return {"mode": mode, "model": usable[0].label if usable and not forced else "-", "forced": forced,
-            "autonomy": proposals.autonomy(conn), "verifiers": sum(1 for r in ("verifier_1", "verifier_2")
+            "cloud_off": llm.force_offline(),
+            "autonomy": proposals.autonomy(conn), "verifiers": sum(1 for r in ("verifier_1",)
                                                                    if llm.available(r) and not forced)}
 
 
@@ -239,7 +240,7 @@ def _me_ctx(conn, user: dict) -> dict:
 
 @app.get("/", response_class=HTMLResponse)
 def dashboard(request: Request, user=Depends(current_user), conn=Depends(get_conn)):
-    if not ppl.is_staff(user):
+    if not ppl.is_supervisor(user):
         return render(request, "me.html", _me_ctx(conn, user), user, conn)
     pid = prj.default_project_id(conn)
     sites = prj.sites(conn, pid, open_only=True)
@@ -299,7 +300,7 @@ def me_enroll(request: Request, training_id: int, user=Depends(current_user), co
 # ---------------------------------------------------------------- people
 @app.get("/people", response_class=HTMLResponse)
 def people_list(request: Request, role: str = "", skill: str = "", team: str = "", q: str = "",
-                user=Depends(staff_user), conn=Depends(get_conn)):
+                user=Depends(supervisor_user), conn=Depends(get_conn)):
     rows = ppl.list_people(conn, role=role or None, skill_code=skill or None, team_id=int(team) if team else None,
                            query=q or None)
     for p in rows:
@@ -310,12 +311,12 @@ def people_list(request: Request, role: str = "", skill: str = "", team: str = "
 
 
 @app.get("/people/new", response_class=HTMLResponse)
-def person_new(request: Request, user=Depends(staff_user), conn=Depends(get_conn)):
+def person_new(request: Request, user=Depends(supervisor_user), conn=Depends(get_conn)):
     return render(request, "person_form.html", {"person": None, "teams": ppl.teams(conn)}, user, conn)
 
 
 @app.post("/people/new")
-def person_create(request: Request, user=Depends(staff_user), conn=Depends(get_conn), full_name: str = Form(...),
+def person_create(request: Request, user=Depends(supervisor_user), conn=Depends(get_conn), full_name: str = Form(...),
                   role: str = Form("volunteer"), team_id: str = Form(""), phone: str = Form(""), email: str = Form(""),
                   address: str = Form(""), emergency_name: str = Form(""), emergency_phone: str = Form(""),
                   driving_license: str = Form(""), blood_type: str = Form(""), allergies: str = Form(""),
@@ -332,7 +333,7 @@ def person_create(request: Request, user=Depends(staff_user), conn=Depends(get_c
 
 @app.get("/people/{pid}", response_class=HTMLResponse)
 def person_page(request: Request, pid: int, user=Depends(current_user), conn=Depends(get_conn)):
-    if pid != user["id"] and not ppl.is_staff(user):
+    if pid != user["id"] and not ppl.is_supervisor(user):
         raise HTTPException(403)
     p = ppl.get_person(conn, pid)
     if not p:
@@ -358,13 +359,13 @@ async def person_edit(request: Request, pid: int, user=Depends(current_user), co
 
 @app.post("/people/{pid}/skill")
 def person_grant(request: Request, pid: int, skill_id: int = Form(...), level: int = Form(1),
-                 expires_at: str = Form(""), user=Depends(staff_user), conn=Depends(get_conn)):
+                 expires_at: str = Form(""), user=Depends(supervisor_user), conn=Depends(get_conn)):
     return act(request, lambda: ppl.grant_skill(conn, pid, skill_id, user, level=level,
                                                 expires_at=(expires_at + " 23:59:59") if expires_at else None))
 
 
 @app.post("/people/{pid}/skill/{skill_id}/revoke")
-def person_revoke(request: Request, pid: int, skill_id: int, user=Depends(staff_user), conn=Depends(get_conn)):
+def person_revoke(request: Request, pid: int, skill_id: int, user=Depends(supervisor_user), conn=Depends(get_conn)):
     return act(request, lambda: ppl.revoke_skill(conn, pid, skill_id, user))
 
 
@@ -378,18 +379,18 @@ def person_cert(request: Request, pid: int, name: str = Form(...), issuer: str =
 
 
 @app.post("/certificates/{cid}/verify")
-def cert_verify(request: Request, cid: int, approve: int = Form(...), note: str = Form(""), user=Depends(staff_user),
+def cert_verify(request: Request, cid: int, approve: int = Form(...), note: str = Form(""), user=Depends(supervisor_user),
                 conn=Depends(get_conn)):
     return act(request, lambda: ppl.verify_certificate(conn, cid, bool(approve), user, note))
 
 
 @app.post("/people/{pid}/checkin")
-def staff_checkin(request: Request, pid: int, user=Depends(staff_user), conn=Depends(get_conn)):
+def staff_checkin(request: Request, pid: int, user=Depends(supervisor_user), conn=Depends(get_conn)):
     return act(request, lambda: fat.check_in(conn, pid, user))
 
 
 @app.post("/people/{pid}/checkout")
-def staff_checkout(request: Request, pid: int, user=Depends(staff_user), conn=Depends(get_conn)):
+def staff_checkout(request: Request, pid: int, user=Depends(supervisor_user), conn=Depends(get_conn)):
     return act(request, lambda: fat.check_out(conn, pid, user, reason="personel"))
 
 
@@ -398,25 +399,25 @@ def staff_checkout(request: Request, pid: int, user=Depends(staff_user), conn=De
 def org_page(request: Request, user=Depends(current_user), conn=Depends(get_conn)):
     members = db.rows(conn, "SELECT id, full_name, role, team_id, status FROM people WHERE active = 1 ORDER BY full_name")
     return render(request, "org.html", {"orgs": ppl.org_tree(conn), "members": members,
-                                        "people": [m for m in members if m["role"] in ("admin", "staff")]}, user, conn)
+                                        "people": [m for m in members if m["role"] == "supervisor"]}, user, conn)
 
 
 @app.post("/org/team")
 def org_team(request: Request, cluster_id: int = Form(...), name: str = Form(...), leader_id: str = Form(""),
-             user=Depends(staff_user), conn=Depends(get_conn)):
+             user=Depends(supervisor_user), conn=Depends(get_conn)):
     return act(request, lambda: ppl.create_team(conn, cluster_id, name, int(leader_id) if leader_id else None, user))
 
 
 @app.post("/org/cluster")
 def org_cluster(request: Request, org_id: int = Form(...), name: str = Form(...), sector: str = Form("other"),
-                lead_id: str = Form(""), user=Depends(staff_user), conn=Depends(get_conn)):
+                lead_id: str = Form(""), user=Depends(supervisor_user), conn=Depends(get_conn)):
     return act(request, lambda: ppl.create_cluster(conn, org_id, name, sector, int(lead_id) if lead_id else None, user))
 
 
 # ---------------------------------------------------------------- trainings
 @app.get("/trainings", response_class=HTMLResponse)
 def trainings_page(request: Request, user=Depends(current_user), conn=Depends(get_conn)):
-    staff = db.rows(conn, "SELECT id, full_name FROM people WHERE role IN ('admin','staff') AND active = 1 ORDER BY full_name")
+    staff = db.rows(conn, "SELECT id, full_name FROM people WHERE role = 'supervisor' AND active = 1 ORDER BY full_name")
     return render(request, "trainings.html", {"trainings": ppl.trainings(conn), "skills": ppl.skills(conn),
                                               "staff": staff}, user, conn)
 
@@ -425,7 +426,7 @@ def trainings_page(request: Request, user=Depends(current_user), conn=Depends(ge
 def training_create(request: Request, title: str = Form(...), skill_id: str = Form(""), skill_level: int = Form(1),
                     validity_days: str = Form(""), starts_at: str = Form(""), duration_h: float = Form(1),
                     location: str = Form(""), capacity: str = Form(""), instructor_id: str = Form(""),
-                    description: str = Form(""), user=Depends(staff_user), conn=Depends(get_conn)):
+                    description: str = Form(""), user=Depends(supervisor_user), conn=Depends(get_conn)):
     starts = db.ts(local_to_utc(starts_at)) if starts_at else None
     try:
         tid = ppl.create_training(conn, {"title": title, "skill_id": _f(skill_id), "skill_level": skill_level,
@@ -456,12 +457,12 @@ def training_enroll(request: Request, tid: int, person_id: int = Form(...), user
 
 @app.post("/trainings/{tid}/result")
 def training_result(request: Request, tid: int, person_id: int = Form(...), status: str = Form(...),
-                    user=Depends(staff_user), conn=Depends(get_conn)):
+                    user=Depends(supervisor_user), conn=Depends(get_conn)):
     return act(request, lambda: ppl.mark_result(conn, tid, person_id, status, user))
 
 
 @app.post("/trainings/{tid}/close")
-def training_close(request: Request, tid: int, user=Depends(staff_user), conn=Depends(get_conn)):
+def training_close(request: Request, tid: int, user=Depends(supervisor_user), conn=Depends(get_conn)):
     return act(request, lambda: ppl.close_training(conn, tid, user))
 
 
@@ -482,7 +483,7 @@ def projects_page(request: Request, user=Depends(current_user), conn=Depends(get
 
 @app.post("/projects")
 def project_create(request: Request, name: str = Form(...), kind: str = Form("operation"), area: str = Form(""),
-                   description: str = Form(""), user=Depends(staff_user), conn=Depends(get_conn)):
+                   description: str = Form(""), user=Depends(supervisor_user), conn=Depends(get_conn)):
     try:
         pid = prj.create_project(conn, {"name": name, "kind": kind, "area": area, "description": description}, user)
     except ServiceError as e:
@@ -497,14 +498,15 @@ def project_page(request: Request, pid: int, kind: str = "", user=Depends(curren
         raise HTTPException(404)
     tasks = prj.tasks(conn, pid)
     cands = {}
-    if ppl.is_staff(user):
+    if ppl.is_supervisor(user):
         for x in tasks:
             if x["status"] in ("open", "assigned"):
                 cands[x["id"]] = prj.candidates_for_task(conn, x["id"], limit=6)
     entries = logbook.entries(conn, pid, kinds=[kind] if kind else None, limit=150, include_global=False)
     entries.reverse()
+    all_sups = db.rows(conn, "SELECT id, full_name FROM people WHERE role = 'supervisor' AND active = 1 ORDER BY full_name")
     return render(request, "project.html", {
-        "p": p, "tasks": tasks, "cands": cands, "sites": prj.sites(conn, pid), "entries": entries, "kind": kind,
+        "all_supervisors": all_sups, "p": p, "tasks": tasks, "cands": cands, "sites": prj.sites(conn, pid), "entries": entries, "kind": kind,
         "skills": ppl.skills(conn), "summary": rep.latest_summary(conn, pid, user["ui_lang"]),
         "teams": ppl.teams(conn)}, user, conn)
 
@@ -522,7 +524,7 @@ def project_note(request: Request, pid: int, text: str = Form(...), channel: str
 
 
 @app.post("/projects/{pid}/close")
-def project_close(request: Request, pid: int, status: str = Form("closed"), user=Depends(staff_user),
+def project_close(request: Request, pid: int, status: str = Form("closed"), user=Depends(supervisor_user),
                   conn=Depends(get_conn)):
     return act(request, lambda: prj.set_project_status(conn, pid, status, user))
 
@@ -540,7 +542,7 @@ def task_create(request: Request, pid: int, title: str = Form(...), description:
 
 @app.post("/tasks/{tid}/assign")
 def task_assign(request: Request, tid: int, person_id: int = Form(...), force: str = Form(""), note: str = Form(""),
-                user=Depends(staff_user), conn=Depends(get_conn)):
+                user=Depends(supervisor_user), conn=Depends(get_conn)):
     return act(request, lambda: prj.assign_task(conn, tid, person_id, user, note=note, force=bool(force)))
 
 
@@ -551,7 +553,7 @@ def task_status(request: Request, tid: int, status: str = Form(...), note: str =
 
 
 @app.get("/projects/{pid}/shifts", response_class=HTMLResponse)
-def shifts_page(request: Request, pid: int, user=Depends(staff_user), conn=Depends(get_conn)):
+def shifts_page(request: Request, pid: int, user=Depends(supervisor_user), conn=Depends(get_conn)):
     shifts = fat.shifts(conn, pid, hours_ahead=48, include_past_h=4)
     cands = {s["id"]: fat.candidates_for_shift(conn, s["id"], limit=8) for s in shifts}
     issues = fat.watch(conn)
@@ -563,7 +565,7 @@ def shifts_page(request: Request, pid: int, user=Depends(staff_user), conn=Depen
 @app.post("/projects/{pid}/shifts")
 def shift_create(request: Request, pid: int, title: str = Form(...), starts_at: str = Form(...),
                  ends_at: str = Form(...), required_skill_id: str = Form(""), site_id: str = Form(""),
-                 headcount: int = Form(1), language: str = Form(""), user=Depends(staff_user), conn=Depends(get_conn)):
+                 headcount: int = Form(1), language: str = Form(""), user=Depends(supervisor_user), conn=Depends(get_conn)):
     try:
         data = {"project_id": pid, "title": title, "starts_at": db.ts(local_to_utc(starts_at)),
                 "ends_at": db.ts(local_to_utc(ends_at)), "required_skill_id": _f(required_skill_id),
@@ -575,19 +577,19 @@ def shift_create(request: Request, pid: int, title: str = Form(...), starts_at: 
 
 @app.post("/shifts/{sid}/assign")
 def shift_assign(request: Request, sid: int, person_id: int = Form(...), force: str = Form(""),
-                 reason: str = Form(""), user=Depends(staff_user), conn=Depends(get_conn)):
+                 reason: str = Form(""), user=Depends(supervisor_user), conn=Depends(get_conn)):
     return act(request, lambda: fat.assign(conn, sid, person_id, user, force=bool(force), reason=reason))
 
 
 @app.post("/shifts/{sid}/unassign")
 def shift_unassign(request: Request, sid: int, person_id: int = Form(...), reason: str = Form(""),
-                   user=Depends(staff_user), conn=Depends(get_conn)):
+                   user=Depends(supervisor_user), conn=Depends(get_conn)):
     return act(request, lambda: fat.unassign(conn, sid, person_id, user, reason))
 
 
 @app.post("/shifts/{sid}/swap")
 def shift_swap(request: Request, sid: int, from_person_id: int = Form(...), to_person_id: int = Form(...),
-               reason: str = Form(""), user=Depends(staff_user), conn=Depends(get_conn)):
+               reason: str = Form(""), user=Depends(supervisor_user), conn=Depends(get_conn)):
     return act(request, lambda: fat.swap(conn, sid, from_person_id, to_person_id, user, reason))
 
 
@@ -597,15 +599,15 @@ def map_page(request: Request, user=Depends(current_user), conn=Depends(get_conn
     return render(request, "map.html", {"projects": prj.projects(conn, "active"), "teams": ppl.teams(conn),
                                         "voivodeships": shl.voivodeships(conn), "shelter_info": shl.info(conn),
                                         "items": inv.items(conn), "warehouses": inv.warehouses(conn),
-                                        "staff": db.rows(conn, "SELECT id, full_name FROM people WHERE role IN "
-                                                               "('admin','staff') AND active = 1 ORDER BY full_name")},
+                                        "staff": db.rows(conn, "SELECT id, full_name FROM people WHERE role = "
+                                                               "'supervisor' AND active = 1 ORDER BY full_name")},
                   user, conn)
 
 
 @app.post("/sites")
 def site_create(request: Request, project_id: int = Form(...), shelter_id: str = Form(""), capacity: int = Form(...),
                 name: str = Form(""), team_id: str = Form(""), manager_id: str = Form(""), power: str = Form("grid"),
-                user=Depends(staff_user), conn=Depends(get_conn)):
+                user=Depends(supervisor_user), conn=Depends(get_conn)):
     return act(request, lambda: prj.activate_shelter(conn, project_id, _f(shelter_id), user, capacity=capacity,
                                                      name=_f(name), team_id=int(team_id) if team_id else None,
                                                      manager_id=int(manager_id) if manager_id else None, power=power),
@@ -621,7 +623,7 @@ def site_occupancy(request: Request, sid: int, occupancy: int = Form(...), vulne
 
 @app.post("/sites/{sid}/update")
 def site_update(request: Request, sid: int, capacity: str = Form(""), team_id: str = Form(""), status: str = Form(""),
-                power: str = Form(""), user=Depends(staff_user), conn=Depends(get_conn)):
+                power: str = Form(""), user=Depends(supervisor_user), conn=Depends(get_conn)):
     data = {k: v for k, v in {"capacity": _f(capacity), "team_id": _f(team_id), "status": _f(status),
                               "power": _f(power)}.items() if v is not None}
     return act(request, lambda: prj.update_site(conn, sid, data, user))
@@ -657,14 +659,14 @@ def _loc(value: str) -> tuple[str, int]:
 
 @app.post("/logistics/receive")
 def stock_receive(request: Request, item_id: int = Form(...), location: str = Form(...), qty: float = Form(...),
-                  expires_on: str = Form(""), lot_code: str = Form(""), user=Depends(staff_user), conn=Depends(get_conn)):
+                  expires_on: str = Form(""), lot_code: str = Form(""), user=Depends(supervisor_user), conn=Depends(get_conn)):
     return act(request, lambda: inv.receive(conn, item_id, *_loc(location), qty, user, expires_on=_f(expires_on),
                                             lot_code=_f(lot_code), project_id=prj.default_project_id(conn)))
 
 
 @app.post("/logistics/transfer")
 def stock_transfer(request: Request, item_id: int = Form(...), src: str = Form(...), dst: str = Form(...),
-                   qty: float = Form(...), user=Depends(staff_user), conn=Depends(get_conn)):
+                   qty: float = Form(...), user=Depends(supervisor_user), conn=Depends(get_conn)):
     return act(request, lambda: inv.transfer(conn, item_id, qty, *_loc(src), *_loc(dst), user,
                                              project_id=prj.default_project_id(conn)))
 
@@ -677,29 +679,29 @@ def stock_consume(request: Request, item_id: int = Form(...), site_id: int = For
 
 @app.post("/logistics/reserve")
 def stock_reserve(request: Request, item_id: int = Form(...), qty: float = Form(...), warehouse_id: int = Form(...),
-                  site_id: int = Form(...), priority: int = Form(3), user=Depends(staff_user), conn=Depends(get_conn)):
+                  site_id: int = Form(...), priority: int = Form(3), user=Depends(supervisor_user), conn=Depends(get_conn)):
     return act(request, lambda: inv.create_reservation(conn, item_id, qty, warehouse_id, user, site_id=site_id,
                                                        priority=priority))
 
 
 @app.post("/reservations/{rid}/fulfill")
-def res_fulfill(request: Request, rid: int, user=Depends(staff_user), conn=Depends(get_conn)):
+def res_fulfill(request: Request, rid: int, user=Depends(supervisor_user), conn=Depends(get_conn)):
     return act(request, lambda: inv.fulfill_reservation(conn, rid, user))
 
 
 @app.post("/reservations/{rid}/cancel")
-def res_cancel(request: Request, rid: int, user=Depends(staff_user), conn=Depends(get_conn)):
+def res_cancel(request: Request, rid: int, user=Depends(supervisor_user), conn=Depends(get_conn)):
     return act(request, lambda: inv.cancel_reservation(conn, rid, user))
 
 
 @app.post("/lots/{lot_id}/dispose")
-def lot_dispose(request: Request, lot_id: int, user=Depends(staff_user), conn=Depends(get_conn)):
+def lot_dispose(request: Request, lot_id: int, user=Depends(supervisor_user), conn=Depends(get_conn)):
     return act(request, lambda: inv.dispose_lot(conn, lot_id, user))
 
 
 @app.post("/assets/{aid}/move")
 def asset_move(request: Request, aid: int, location: str = Form(...), status: str = Form(""),
-               team_id: str = Form(""), user=Depends(staff_user), conn=Depends(get_conn)):
+               team_id: str = Form(""), user=Depends(supervisor_user), conn=Depends(get_conn)):
     return act(request, lambda: inv.move_asset(conn, aid, *_loc(location), user, status=_f(status),
                                                project_id=prj.default_project_id(conn),
                                                team_id=int(team_id) if team_id else None))
@@ -707,7 +709,7 @@ def asset_move(request: Request, aid: int, location: str = Form(...), status: st
 
 @app.post("/assets/{aid}/refuel")
 def asset_refuel(request: Request, aid: int, liters: float = Form(...), src: str = Form(...),
-                 user=Depends(staff_user), conn=Depends(get_conn)):
+                 user=Depends(supervisor_user), conn=Depends(get_conn)):
     return act(request, lambda: inv.refuel(conn, aid, liters, *_loc(src), user))
 
 
@@ -718,8 +720,72 @@ _runs_lock = threading.Lock()
 
 @app.get("/assistant", response_class=HTMLResponse)
 def assistant_page(request: Request, user=Depends(current_user), conn=Depends(get_conn)):
-    history = agents.history(conn, f"web-{user['id']}", limit=20)
-    return render(request, "assistant.html", {"history": history}, user, conn)
+    history = pipeline.history(conn, f"web-{user['id']}", limit=20)
+    sp = db.get_setting(conn, f"session_project:web-{user['id']}", "")
+    active = prj.projects(conn, "active")
+    current = int(sp) if sp.isdigit() and any(p["id"] == int(sp) for p in active) else prj.default_project_id(conn)
+    return render(request, "assistant.html", {"history": history, "projects": active, "current_project": current,
+                                              "pending": _chat_pending(conn, user)}, user, conn)
+
+
+def _chat_pending(conn, user: dict) -> list[dict]:
+    """Steps from this user's chat that still wait for a decision (so the cards survive page changes)."""
+    if not ppl.is_supervisor(user):
+        return []
+    rows = db.rows(conn, """SELECT p.id FROM proposals p JOIN ai_runs r ON r.run_id = p.run_id
+                            WHERE r.session_id = ? AND p.status = 'pending' ORDER BY p.id DESC LIMIT 20""",
+                   (f"web-{user['id']}",))
+    return [pipeline.brief(proposals.get(conn, r["id"])) for r in reversed(rows)]
+
+
+@app.get("/api/assistant/history")
+def api_assistant_history(user=Depends(current_user), conn=Depends(get_conn)):
+    """Recent messages of this user's chat and what still waits for a decision, shown when the floating
+    assistant opens on any page."""
+    return {"messages": pipeline.history(conn, f"web-{user['id']}", limit=12), "pending": _chat_pending(conn, user)}
+
+
+@app.post("/api/proposals/{pid}/{decision}")
+def api_proposal_decide(pid: int, decision: str, user=Depends(supervisor_user), conn=Depends(get_conn)):
+    """Approve / reject from a chat card without reloading the page; the other cards stay where they are."""
+    if decision not in ("approve", "reject"):
+        return JSONResponse({"error": "bad decision"}, status_code=400)
+    try:
+        return pipeline.decide_from_ui(conn, pid, decision == "approve", user, user["ui_lang"])
+    except ServiceError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
+@app.post("/assistant/project")
+def assistant_project(request: Request, project_id: int = Form(...), user=Depends(current_user), conn=Depends(get_conn)):
+    """Which incident (project) the assistant works on in this user's chat."""
+    with db.tx(conn):
+        db.set_setting(conn, f"session_project:web-{user['id']}", str(project_id))
+    return back(request)
+
+
+@app.post("/projects/{pid}/supervisors")
+def project_add_supervisor(request: Request, pid: int, person_id: int = Form(...), user=Depends(supervisor_user),
+                           conn=Depends(get_conn)):
+    return act(request, lambda: prj.add_supervisor(conn, pid, person_id, user))
+
+
+@app.post("/projects/{pid}/supervisors/{person_id}/remove")
+def project_remove_supervisor(request: Request, pid: int, person_id: int, user=Depends(supervisor_user),
+                              conn=Depends(get_conn)):
+    return act(request, lambda: prj.remove_supervisor(conn, pid, person_id, user))
+
+
+@app.post("/autopilot/toggle")
+def autopilot_toggle(request: Request, user=Depends(supervisor_user), conn=Depends(get_conn)):
+    """Header switch: autopilot (autonomy auto) <-> manual (every AI action waits for a supervisor)."""
+    new = "manual" if proposals.autonomy(conn) != "manual" else "auto"
+    with db.tx(conn):
+        db.set_setting(conn, "autonomy", new)
+        db.set_setting(conn, "autopilot", "on")
+    logbook.add(conn, "system", t("log_autonomy", "pl", mode=t("aut_" + new, "pl")), actor_id=user["id"],
+                actor_label=user["full_name"])
+    return back(request, t("msg_autonomy", user["ui_lang"], mode=t("aut_" + new, user["ui_lang"])))
 
 
 @app.post("/api/assistant")
@@ -738,7 +804,7 @@ async def api_assistant(request: Request, user=Depends(current_user)):
     def work() -> None:
         conn = db.connect()
         try:
-            state["result"] = agents.run(conn, message, user, lang=user["ui_lang"], source="chat",
+            state["result"] = pipeline.run(conn, message, user, lang=user["ui_lang"], source="chat",
                                          session_id=f"web-{user['id']}", on_event=state["events"].append)
         except Exception as e:
             log.exception("assistant run failed")
@@ -748,6 +814,28 @@ async def api_assistant(request: Request, user=Depends(current_user)):
             conn.close()
     threading.Thread(target=work, daemon=True).start()
     return {"run_id": rid}
+
+
+@app.post("/api/assistant/voice")
+def api_assistant_voice(audio: UploadFile = File(...), user=Depends(current_user), conn=Depends(get_conn)):
+    """Speech to text for the chat box: cloud → local whisper → voice note in the log (nothing is lost)."""
+    data = audio.file.read(speech.MAX_BYTES + 1)
+    fmt = (audio.filename or "audio.wav").rsplit(".", 1)[-1].lower()[:5] or "wav"
+    sp = db.get_setting(conn, f"session_project:web-{user['id']}", "")
+    project_id = int(sp) if sp.isdigit() else prj.default_project_id(conn)
+    try:
+        res = speech.transcribe(conn, data, user, project_id=project_id, fmt=fmt)
+    except speech.STTError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    return res
+
+
+@app.get("/voice/{name}")
+def voice_note(name: str, user=Depends(supervisor_user)):
+    path = speech.voice_path(name)
+    if not path:
+        raise HTTPException(404)
+    return FileResponse(path, media_type=speech.AUDIO_TYPES.get(path.suffix.lstrip("."), "audio/wav"))
 
 
 @app.get("/api/assistant/{rid}")
@@ -761,14 +849,66 @@ def api_assistant_poll(rid: str, after: int = 0, user=Depends(current_user)):
 
 
 @app.get("/approvals", response_class=HTMLResponse)
-def approvals_page(request: Request, user=Depends(staff_user), conn=Depends(get_conn)):
-    return render(request, "approvals.html", {"pending": proposals.listing(conn, status="pending"),
+def approvals_page(request: Request, user=Depends(supervisor_user), conn=Depends(get_conn)):
+    plans = proposals.pending_plans(conn)
+    return render(request, "approvals.html", {"plans": plans,
+                                              "pending_total": sum(len(g["items"]) for g in plans),
                                               "history": [p for p in proposals.listing(conn, limit=60)
                                                           if p["status"] != "pending"]}, user, conn)
 
 
+@app.post("/plans/{run_id}/approve")
+def plan_approve(request: Request, run_id: str, ids: list[int] = Form(default=[]), user=Depends(supervisor_user),
+                 conn=Depends(get_conn)):
+    """One decision for a whole request: ticked steps run (each guarded again), unticked ones are rejected."""
+    lang = user["ui_lang"]
+    waiting = [p["id"] for p in proposals.listing(conn, status="pending", run_id=run_id, limit=300)]
+    chosen = [i for i in ids if i in waiting]
+    if not chosen:
+        return back(request, t("msg_plan_none", lang), "err")
+    res = proposals.approve_many(conn, chosen, user, lang)
+    skipped = [i for i in waiting if i not in chosen]
+    for i in skipped:
+        proposals.reject(conn, i, user, t("btn_reject", lang) + " (plan)", lang)
+    ok = sum(1 for r in res if r.get("status") == "executed")
+    bad = [f"#{r['id']}: {r.get('error') or '; '.join(r.get('guard_list') or []) or r['status']}"
+           for r in res if r.get("status") != "executed"]
+    msg = t("msg_plan_done", lang, ok=ok, n=len(res), extra=(" " + "; ".join(bad)) if bad else "")
+    if skipped:
+        msg += " " + t("msg_plan_rejected", lang, n=len(skipped))
+    return back(request, msg, "ok" if not bad else "err")
+
+
+@app.post("/plans/{run_id}/reject")
+def plan_reject(request: Request, run_id: str, user=Depends(supervisor_user), conn=Depends(get_conn)):
+    n = proposals.reject_plan(conn, run_id, user, t("btn_reject_plan", user["ui_lang"]), user["ui_lang"])
+    return back(request, t("msg_plan_rejected", user["ui_lang"], n=n))
+
+
+@app.get("/ai/runs", response_class=HTMLResponse)
+def ai_runs_page(request: Request, user=Depends(supervisor_user), conn=Depends(get_conn)):
+    return render(request, "ai_runs.html", {"runs": trace.listing(conn)}, user, conn)
+
+
+@app.get("/ai/runs/{run_id}.json")
+def ai_run_json(run_id: str, user=Depends(supervisor_user), conn=Depends(get_conn)):
+    data = trace.export(conn, run_id)
+    if not data:
+        return JSONResponse({"error": "unknown run"}, status_code=404)
+    return JSONResponse(data, headers={"Content-Disposition": f'attachment; filename="ai-run-{run_id}.json"'})
+
+
+@app.get("/ai/runs/{run_id}", response_class=HTMLResponse)
+def ai_run_page(request: Request, run_id: str, user=Depends(supervisor_user), conn=Depends(get_conn)):
+    run = trace.get_run(conn, run_id)
+    if not run:
+        return HTMLResponse("unknown run", status_code=404)
+    props = sorted(proposals.listing(conn, run_id=run_id, limit=200), key=lambda p: p["id"])
+    return render(request, "ai_run.html", {"run": run, "props": props}, user, conn)
+
+
 @app.post("/proposals/{pid}/approve")
-def proposal_approve(request: Request, pid: int, user=Depends(staff_user), conn=Depends(get_conn)):
+def proposal_approve(request: Request, pid: int, user=Depends(supervisor_user), conn=Depends(get_conn)):
     def go() -> None:
         p = proposals.approve(conn, pid, user, user["ui_lang"])
         if p["status"] != "executed":
@@ -777,13 +917,13 @@ def proposal_approve(request: Request, pid: int, user=Depends(staff_user), conn=
 
 
 @app.post("/proposals/{pid}/reject")
-def proposal_reject(request: Request, pid: int, reason: str = Form(""), user=Depends(staff_user),
+def proposal_reject(request: Request, pid: int, reason: str = Form(""), user=Depends(supervisor_user),
                     conn=Depends(get_conn)):
     return act(request, lambda: proposals.reject(conn, pid, user, reason, user["ui_lang"]))
 
 
 @app.post("/autopilot/run")
-def autopilot_run(request: Request, user=Depends(staff_user), conn=Depends(get_conn)):
+def autopilot_run(request: Request, user=Depends(supervisor_user), conn=Depends(get_conn)):
     res = autopilot.cycle(conn, force=True)
     return back(request, t("msg_autopilot", user["ui_lang"], res=", ".join(f"{k}: {v}" for k, v in res.items())))
 
@@ -820,7 +960,7 @@ def report_zip(pid: int, fresh: int = 0, user=Depends(current_user), conn=Depend
 
 # ---------------------------------------------------------------- log, notifications, settings
 @app.get("/log", response_class=HTMLResponse)
-def log_page(request: Request, kind: str = "", user=Depends(staff_user), conn=Depends(get_conn)):
+def log_page(request: Request, kind: str = "", user=Depends(supervisor_user), conn=Depends(get_conn)):
     entries = logbook.entries(conn, kinds=[kind] if kind else None, limit=300)
     entries.reverse()
     return render(request, "log.html", {"entries": entries, "chain": logbook.verify_chain(conn), "kind": kind,
@@ -836,35 +976,37 @@ def notifications_page(request: Request, user=Depends(current_user), conn=Depend
 
 
 @app.get("/settings", response_class=HTMLResponse)
-def settings_page(request: Request, doctor: int = 0, user=Depends(admin_user), conn=Depends(get_conn)):
+def settings_page(request: Request, doctor: int = 0, user=Depends(supervisor_user), conn=Depends(get_conn)):
     return render(request, "settings.html", {
         "llm": llm.status(), "doctor": llm.doctor() if doctor else None, "autonomy": proposals.autonomy(conn),
         "ai_mode": db.get_setting(conn, "ai_mode", "auto"), "autopilot": db.get_setting(conn, "autopilot", "on"),
         "autopilot_last": db.get_setting(conn, "autopilot_last", ""), "shelters": shl.info(conn),
+        "stt": speech.status(conn),
         "chain": logbook.verify_chain(conn), "backups": sorted(config.BACKUP_DIR.glob("*.db"))[-5:]
         if config.BACKUP_DIR.exists() else [], "interval": config.AUTOPILOT_INTERVAL_S}, user, conn)
 
 
 @app.post("/settings")
 def settings_save(request: Request, autonomy: str = Form(...), ai_mode: str = Form("auto"),
-                  autopilot_on: str = Form("off"), user=Depends(admin_user), conn=Depends(get_conn)):
+                  autopilot_on: str = Form("off"), user=Depends(supervisor_user), conn=Depends(get_conn)):
     if autonomy not in proposals.RISK_ALLOWED or ai_mode not in ("auto", "rules"):
         return back(request, "bad value", "err")
     with db.tx(conn):
         db.set_setting(conn, "autonomy", autonomy)
         db.set_setting(conn, "ai_mode", ai_mode)
         db.set_setting(conn, "autopilot", "on" if autopilot_on == "on" else "off")
-    llm.set_force_offline(ai_mode == "rules")
     logbook.add(conn, "system", f"Ustawienia: autonomia={autonomy}, tryb AI={ai_mode}, autopilot={autopilot_on}.",
                 actor_id=user["id"], actor_label=user["full_name"])
     return back(request, "✓")
 
 
 @app.post("/settings/offline")
-def settings_offline(request: Request, on: int = Form(...), user=Depends(staff_user), conn=Depends(get_conn)):
-    """Big demo switch: simulate losing the cloud (rule mode) or restore it."""
+def settings_offline(request: Request, on: int = Form(...), user=Depends(supervisor_user), conn=Depends(get_conn)):
+    """Big demo switch: cut the cloud (local models on Ollama still answer; without them, rule mode) or restore it."""
     with db.tx(conn):
-        db.set_setting(conn, "ai_mode", "rules" if on else "auto")
+        db.set_setting(conn, "cloud_off", "1" if on else "0")
+        if not on and db.get_setting(conn, "ai_mode", "auto") == "rules":
+            db.set_setting(conn, "ai_mode", "auto")
     llm.set_force_offline(bool(on))
     logbook.add(conn, "system", "Symulacja awarii łączności: modele chmurowe wyłączone." if on else
                 "Łączność przywrócona: modele chmurowe włączone.", actor_id=user["id"], actor_label=user["full_name"])
@@ -872,7 +1014,7 @@ def settings_offline(request: Request, on: int = Form(...), user=Depends(staff_u
 
 
 @app.post("/settings/shelters")
-def settings_shelters(request: Request, user=Depends(admin_user), conn=Depends(get_conn)):
+def settings_shelters(request: Request, user=Depends(supervisor_user), conn=Depends(get_conn)):
     try:
         res = shl.fetch_official(conn)
     except Exception as e:
@@ -881,7 +1023,7 @@ def settings_shelters(request: Request, user=Depends(admin_user), conn=Depends(g
 
 
 @app.post("/settings/backup")
-def settings_backup(request: Request, user=Depends(admin_user), conn=Depends(get_conn)):
+def settings_backup(request: Request, user=Depends(supervisor_user), conn=Depends(get_conn)):
     path = db.backup(conn, "manual")
     return back(request, f"Backup: {path.name}")
 

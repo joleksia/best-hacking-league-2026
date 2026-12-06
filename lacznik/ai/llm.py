@@ -5,7 +5,7 @@ speak POST {base_url}/chat/completions with the same `tools` format, so switchin
 cloud to local is a change in .env, not in code.
 
 Each role has a failover chain, e.g.
-    LLM_PLANNER=openrouter:z-ai/glm-5.2,zai:glm-5.2,ollama:qwen3.5:9b
+    LLM_PLANNER=zai:glm-5.2,ollama:qwen3:8b
 A model that fails (network down, 5xx, 429) is skipped for a while and the next one is
 tried. If every model in the chain is down, callers fall back to deterministic rules.
 """
@@ -24,11 +24,14 @@ import httpx
 from .. import config
 
 PROVIDERS: dict[str, dict[str, Any]] = {
-    "openrouter": {"base_url": "https://openrouter.ai/api/v1", "key_env": "OPENROUTER_API_KEY",
+    "openrouter": {"base_url": "https://openrouter.ai/api/v1", "base_env": "OPENROUTER_BASE_URL",
+                   "key_env": "OPENROUTER_API_KEY",
                    "headers": {"HTTP-Referer": "https://github.com/joleksia/best-hacking-league-2026",
                                "X-Title": "Lacznik crisis coordination"}},
     "zai": {"base_url": "https://api.z.ai/api/paas/v4", "base_env": "ZAI_BASE_URL", "key_env": "ZAI_API_KEY"},
-    "ollama": {"base_url": "http://localhost:11434/v1", "base_env": "OLLAMA_BASE_URL", "key": "ollama", "local": True},
+    # local Ollama ignores the key; set OLLAMA_API_KEY for an Ollama server behind a proxy or other auth
+    "ollama": {"base_url": "http://localhost:11434/v1", "base_env": "OLLAMA_BASE_URL", "key_env": "OLLAMA_API_KEY",
+               "key": "ollama", "local": True},
     "lmstudio": {"base_url": "http://localhost:1234/v1", "base_env": "LMSTUDIO_BASE_URL", "key": "lm-studio",
                  "local": True},
     "llamacpp": {"base_url": "http://localhost:8080/v1", "base_env": "LLAMACPP_BASE_URL", "key": "none",
@@ -36,12 +39,14 @@ PROVIDERS: dict[str, dict[str, Any]] = {
     "custom": {"base_url": "", "base_env": "CUSTOM_BASE_URL", "key_env": "CUSTOM_API_KEY"},
 }
 
+# GLM comes straight from Z.ai (ZAI_API_KEY); OpenRouter is used only for the Qwen verifier, so the
+# verifier is a different model family from the planner (no self-preference).
 DEFAULT_CHAINS = {
-    "planner": "openrouter:z-ai/glm-5.2,zai:glm-5.2",
-    "verifier_1": "openrouter:qwen/qwen3.8-27b,zai:glm-4.7",
-    "verifier_2": "openrouter:deepseek/deepseek-v4.1-flash,zai:glm-5.1",
+    "planner": "zai:glm-5.2",
+    "reporter": "zai:glm-5.2",
+    "verifier_1": "openrouter:qwen/qwen3.8-27b",
 }
-ROLE_ENV = {"planner": "LLM_PLANNER", "verifier_1": "LLM_VERIFIER_1", "verifier_2": "LLM_VERIFIER_2",
+ROLE_ENV = {"planner": "LLM_PLANNER", "verifier_1": "LLM_VERIFIER_1",
             "reporter": "LLM_REPORTER"}
 
 
@@ -61,6 +66,7 @@ class ModelSpec:
     api_key: str
     headers: dict[str, str] = field(default_factory=dict)
     local: bool = False
+    fallback: str = ""            # "" | "default" | "planner": added because nothing configured was usable
 
     @property
     def label(self) -> str:
@@ -101,18 +107,55 @@ def parse_spec(text: str) -> ModelSpec | None:
     if not p:
         return None
     base = os.environ.get(p.get("base_env", ""), "") or p["base_url"]
-    key = p.get("key") or os.environ.get(p.get("key_env", ""), "")
+    key = os.environ.get(p.get("key_env", ""), "") or p.get("key") or ""
     return ModelSpec(provider, model.strip(), base.rstrip("/"), key, dict(p.get("headers", {})), bool(p.get("local")))
 
 
+def _parse_chain(raw: str) -> list[ModelSpec]:
+    return [s for s in (parse_spec(part) for part in raw.split(",")) if s is not None]
+
+
+OFFLINE_ENV = {"planner": ("LLM_OFFLINE_MODEL", "ollama:qwen3:8b"), "reporter": ("LLM_OFFLINE_MODEL", "ollama:qwen3:8b"),
+               "verifier_1": ("LLM_OFFLINE_VERIFIER", "ollama:qwen3:8b")}   # one local model for both roles
+
+
+def offline_spec(role: str) -> ModelSpec | None:
+    """The local model tried after every cloud model of the role and before rule mode.
+    LLM_OFFLINE_MODEL / LLM_OFFLINE_VERIFIER = provider:model, or 'off' to disable."""
+    env_name, default = OFFLINE_ENV.get(role, ("", ""))
+    raw = os.environ.get(env_name, default).strip() if env_name else ""
+    if not raw or raw.lower() in ("off", "none", "0"):
+        return None
+    return parse_spec(raw)
+
+
 def chain(role: str) -> list[ModelSpec]:
+    """Failover chain of a role: the models named in .env (or the defaults), then - for the verifier,
+    if none of those has a key - the default chain's configured models, then the local offline model
+    (LLM_OFFLINE_MODEL / LLM_OFFLINE_VERIFIER, default Ollama). After the last one: rule mode."""
     env_name = ROLE_ENV.get(role, "")
     raw = os.environ.get(env_name, "")
     if not raw and role == "reporter":
-        raw = os.environ.get("LLM_PLANNER", "") or DEFAULT_CHAINS["planner"]
-    raw = raw or DEFAULT_CHAINS.get(role, "")
-    specs = [parse_spec(part) for part in raw.split(",")]
-    return [s for s in specs if s is not None]
+        raw = DEFAULT_CHAINS["reporter"]
+    specs = _parse_chain(raw or DEFAULT_CHAINS.get(role, ""))
+    if role == "verifier_1" and not any(s.configured for s in specs):
+        # e.g. only a Z.ai key while .env names OpenRouter verifiers: borrow the default chain's
+        # configured models, then (last resort) the planner's models, instead of verifying nothing
+        seen = {s.label for s in specs}
+        extra = [s for s in _parse_chain(DEFAULT_CHAINS[role]) if s.configured and s.label not in seen]
+        for s in extra:
+            s.fallback = "default"
+        if not extra:
+            planner = _parse_chain(os.environ.get("LLM_PLANNER", "") or DEFAULT_CHAINS["planner"])
+            extra = [s for s in planner if s.configured and s.label not in seen]
+            for s in extra:
+                s.fallback = "planner"
+        specs += extra
+    off = offline_spec(role)
+    if off and not any(s.local for s in specs):
+        off.fallback = off.fallback or "offline"
+        specs.append(off)          # cloud → local (offline mode) → rule mode
+    return specs
 
 
 # ---------------------------------------------------------------- health tracking
@@ -130,6 +173,16 @@ def set_force_offline(value: bool) -> None:
 
 def force_offline() -> bool:
     return _force_offline
+
+
+def sync_cloud_switch(conn: Any) -> None:
+    """The 'no cloud' switch is stored in the database (setting cloud_off), so the web app, the IDE agent and
+    the autopilot all see it. Cloud models are then skipped; local models (Ollama) still answer."""
+    try:
+        row = conn.execute("SELECT value FROM settings WHERE key = 'cloud_off'").fetchone()
+        set_force_offline(bool(row) and row[0] == "1")
+    except Exception:  # settings table missing in an empty database: leave the switch as it is
+        pass
 
 
 def _mark(spec: ModelSpec, ok: bool, *, error: str = "", latency_ms: int = 0, cooldown: float = 0) -> None:
@@ -153,10 +206,25 @@ def available(role: str) -> bool:
     return any(_usable(s) for s in chain(role))
 
 
+def unavailable_reason(role: str) -> str:
+    """Why no model of the role can be used right now (shown in the UI and the decision trace)."""
+    parts = []
+    for s in chain(role):
+        if not s.configured:
+            need = PROVIDERS[s.provider].get("key_env") or PROVIDERS[s.provider].get("base_env") or "base URL"
+            parts.append(f"{s.label}: {need} not set")
+        elif _force_offline and not s.local:
+            parts.append(f"{s.label}: offline switch is on")
+        elif _down_until.get(s.label, 0) > time.time():
+            err = (_last.get(s.label) or {}).get("error") or "failed recently"
+            parts.append(f"{s.label}: {err[:140]}")
+    return "; ".join(parts) or f"no model configured for {role}"
+
+
 def status() -> dict:
     out = {}
-    for role in ("planner", "verifier_1", "verifier_2", "reporter"):
-        out[role] = [{"model": s.label, "configured": s.configured, "local": s.local,
+    for role in ("planner", "verifier_1", "reporter"):
+        out[role] = [{"model": s.label, "configured": s.configured, "local": s.local, "fallback": s.fallback,
                       "usable": _usable(s), "last": _last.get(s.label)} for s in chain(role)]
     out["force_offline"] = _force_offline
     return out
@@ -234,6 +302,10 @@ def _reasoning_variants(spec: ModelSpec) -> list[dict]:
         return ([{"thinking": {"type": "disabled"}}, low, {}] if mode == "off" else [low, {}])
     if spec.provider == "openrouter":
         return [{"reasoning": {"effort": "low", "exclude": True}}, {}]
+    if spec.local:
+        # Ollama's OpenAI-compatible endpoint: reasoning_effort "none" = no thinking (Qwen3 thinks by default);
+        # llama.cpp accepts the same field; any server that rejects it gets the plain request
+        return [{"reasoning_effort": "none" if mode == "off" else "low"}, {}]
     return [{}]
 
 
@@ -256,7 +328,7 @@ def call(spec: ModelSpec, messages: list[dict], tools: list[dict] | None = None,
         if use_json:
             body["response_format"] = {"type": "json_object"}
         try:
-            data = _post(spec, body, timeout or config.LLM_TIMEOUT_S)
+            data = _post(spec, body, timeout or (config.LOCAL_LLM_TIMEOUT_S if spec.local else config.LLM_TIMEOUT_S))
         except LLMError as e:
             if "HTTP 400" not in str(e) and "HTTP 422" not in str(e):
                 raise
@@ -336,10 +408,12 @@ def doctor() -> dict:
     msgs = [{"role": "user", "content": "Call the ping tool with value 42. Do not answer in text."}]
     report: dict[str, Any] = {}
     seen = set()
-    for role in ("planner", "verifier_1", "verifier_2", "reporter"):
+    for role in ("planner", "verifier_1", "reporter"):
         report[role] = []
         for spec in chain(role):
             entry: dict[str, Any] = {"model": spec.label, "configured": spec.configured}
+            if spec.fallback:
+                entry["fallback"] = spec.fallback
             if not spec.configured:
                 entry["result"] = "missing API key or base URL"
             elif spec.label in seen:
