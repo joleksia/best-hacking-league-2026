@@ -41,7 +41,7 @@ def test_every_supervisor_page_renders(env, lang):
     client.cookies.set("lang", lang)
     login(client, ids["ewa"])
     for url in ["/", f"/?project={ids['incident']}", "/projects", f"/projects/{ids['incident']}", "/people",
-                f"/people/{ids['marta']}", "/supplies", "/approvals", "/me", "/settings", "/settings/tree", "/log"]:
+                f"/people/{ids['marta']}", "/supplies", "/approvals", "/me", "/settings", "/settings/tree", "/log", "/assistant", "/api/shelters"]:
         r = client.get(url)
         assert r.status_code == 200, url
         assert "Traceback" not in r.text
@@ -53,7 +53,7 @@ def test_no_untranslated_keys_on_pages(env):
     login(client, ids["ewa"])
     keys = set(i18n.T)
     for url in ["/", f"/projects/{ids['incident']}", "/people", "/supplies", "/approvals", "/me", "/settings",
-                "/settings/tree", "/log"]:
+                "/settings/tree", "/log", "/assistant", "/api/shelters"]:
         text = client.get(url).text
         import re
         leftovers = {w for w in re.findall(r">\s*([a-z]+_[a-z0-9_]+)\s*<", text) if w not in keys}

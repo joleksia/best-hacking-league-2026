@@ -662,6 +662,11 @@ def _routes(app: FastAPI) -> None:
         _remember(request, entry)
         return RedirectResponse("/assistant", 303)
 
+    @app.get("/api/shelters")
+    def api_shelters(request: Request):
+        """Official PSP refuge points, Warsaw only (Q2): a map layer on the dashboard."""
+        return rows(request.state.conn, "SELECT id, lat, lon, address, availability FROM shelters")
+
     @app.post("/api/voice")
     def api_voice(request: Request, audio: UploadFile = File(...)):
         """Speech to text for any text box: cloud -> whisper.cpp -> voice note in the log (nothing is lost)."""

@@ -87,6 +87,12 @@
     .bindPopup('<b>' + esc(p.name) + '</b><br>' + esc(p.sub) + (p.kind === 'incident' ? '<br><a href="/projects/' + p.id + '">→</a>' : ''))
     .addTo(map));
   map.fitBounds(L.featureGroup(marks).getBounds().pad(0.3), { maxZoom: 13 });
+  const psp = L.layerGroup();
+  psp.on('add', () => { if (psp.getLayers().length) return;
+    fetch('/api/shelters').then(r => r.json()).then(list => list.forEach(s => L.circleMarker([s.lat, s.lon],
+      { radius: 5, weight: 1, color: '#fff', fillColor: s.availability === 'Całodobowa' ? '#1e7d3a' : '#6b7a90', fillOpacity: .9 })
+      .bindPopup('<b>PSP</b> ' + esc(s.address) + '<br>' + esc(s.availability)).addTo(psp))); });
+  L.control.layers(null, { {{ _('psp_layer')|tojson }}: psp }, { collapsed: false }).addTo(map);
 })();
 </script>
 {% endif %}

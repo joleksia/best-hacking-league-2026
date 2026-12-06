@@ -263,6 +263,7 @@ T: dict[str, tuple[str, str, str]] = {
     "llm_main": ("główny", "main", "основна"), "llm_verifier": ("weryfikator", "verifier", "перевіряльник"),
     "local": ("lokalny", "local", "локальна"), "fallback": ("zastępczy", "fallback", "запасна"),
     "no_key": ("brak klucza", "no key", "немає ключа"), "down": ("niedostępny", "down", "недоступна"),
+    "psp_layer": ("Punkty schronienia PSP (Warszawa)", "PSP refuge points (Warsaw)", "Пункти укриття ДСНС ПЛ (Варшава)"),
     # ------------------------------------------------------------ settings and log
     "autonomy": ("Tryb pracy", "Autonomy mode", "Режим роботи"),
     "set_operations": ("Działanie systemu", "System operation", "Робота системи"),

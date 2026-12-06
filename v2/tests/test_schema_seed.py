@@ -64,3 +64,12 @@ def test_tx_rolls_back(conn):
             conn.execute("INSERT INTO log(kind, text, prev_hash, hash) VALUES ('x', 'y', '', '')")
             raise RuntimeError
     assert one(conn, "SELECT COUNT(*) FROM log") == before
+
+
+def test_warsaw_psp_shelters_are_loaded_once(tmp_path):
+    from v2 import db
+    conn = db.connect(tmp_path / "s.db")
+    n = conn.execute("SELECT COUNT(*) FROM shelters").fetchone()[0]
+    assert n == 302 and conn.execute("SELECT COUNT(*) FROM shelters WHERE address NOT LIKE '%Warszawa%'").fetchone()[0] == 0
+    conn.close()
+    assert db.connect(tmp_path / "s.db").execute("SELECT COUNT(*) FROM shelters").fetchone()[0] == 302

@@ -319,6 +319,9 @@ def state(conn: sqlite3.Connection) -> str:
                                      + (" (BELOW MINIMUM)" if s["qty"] < s["min_level"] else "") for s in low))
     alerts = rows(conn, "SELECT level, text FROM alerts WHERE closed_at IS NULL ORDER BY id DESC LIMIT 10")
     out.append("Open alerts: " + ("; ".join(f"[{a['level']}] {a['text']}" for a in alerts) or "none"))
+    n24 = conn.execute("SELECT COUNT(*) FROM shelters WHERE availability = 'Całodobowa'").fetchone()[0]
+    nall = conn.execute("SELECT COUNT(*) FROM shelters").fetchone()[0]
+    out.append(f"Official PSP refuge points in Warsaw: {nall} ({n24} open 24 h); shown on the dashboard map.")
     on = rows(conn, "SELECT id, name FROM people WHERE duty = 'on' AND active = 1")
     ranked = sorted(((rules.fatigue(conn, p["id"])["pct"], p["name"]) for p in on), reverse=True)
     out.append("On duty by fatigue, highest first: " + "; ".join(f"{n} {pct}%" for pct, n in ranked))
