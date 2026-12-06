@@ -83,6 +83,6 @@ inspect :
 .PHONY : acp-install
 
 acp-install :
-	python3 -m lacznik install-acp
+	python3 -m lacznik install-acp --docker $(TARGET)
 
 # ========

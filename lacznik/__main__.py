@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import socket
 import sys
 from pathlib import Path
@@ -95,13 +96,24 @@ def cmd_install_acp(args: argparse.Namespace) -> None:
             backup = target.with_suffix(".json.bak")
             backup.write_text(target.read_text(encoding="utf-8"), encoding="utf-8")
             print(f"Existing {target} was not valid JSON; saved a copy to {backup}")
-    data.setdefault("agent_servers", {})
-    data["agent_servers"]["Lacznik"] = {
-        "command": sys.executable,
-        "args": ["-m", "lacznik", "acp"],
-        "env": {"PYTHONPATH": str(config.REPO_DIR), "LACZNIK_DB": str(config.DB_PATH.resolve()),
-                "PYTHONIOENCODING": "utf-8"},
-    }
+        data.setdefault("agent_servers", {})
+    if args.docker:
+        # agent runs inside the running web container: same filesystem, database and .env.
+        # -i pipes the IDE's stdin in; no -t (a TTY would turn "\n" into "\r\n" and break JSON-RPC)
+        docker = shutil.which("docker")
+        if not docker:
+            raise SystemExit("docker not found in PATH")
+        data["agent_servers"]["Lacznik"] = {
+            "command": docker,
+            "args": ["exec", "-i", args.docker, "python3", "-m", "lacznik", "acp"],
+        }
+    else:
+        data["agent_servers"]["Lacznik"] = {
+            "command": sys.executable,
+            "args": ["-m", "lacznik", "acp"],
+            "env": {"PYTHONPATH": str(config.REPO_DIR), "LACZNIK_DB": str(config.DB_PATH.resolve()),
+                    "PYTHONIOENCODING": "utf-8"},
+        }
     target.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"Wrote {target}")
     print("Restart the JetBrains IDE, open the Air tool window and pick the agent “Lacznik”.")
@@ -160,6 +172,8 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("acp").set_defaults(fn=cmd_acp)
     ia = sub.add_parser("install-acp")
     ia.add_argument("--path", help="acp.json location (default ~/.jetbrains/acp.json)")
+    ia.add_argument("--docker", metavar="CONTAINER",
+                    help="run the agent with `docker exec -i CONTAINER` (shares the web container's database)")
     ia.set_defaults(fn=cmd_install_acp)
     sub.add_parser("doctor").set_defaults(fn=cmd_doctor)
     sh = sub.add_parser("shelters")
