@@ -2,7 +2,7 @@
 
 The IDE starts `python -m lacznik acp` (see `python -m lacznik install-acp`). The agent uses
 the same orchestrator, tools, guard, verifiers and database as the web app, and:
-- streams the pipeline as an ACP plan (route -> agents -> verification -> decision),
+- streams the pipeline as an ACP plan (understand -> resolve + decide -> verification -> policy),
 - shows every tool call (read tools, proposals) as ACP tool calls,
 - asks the operator with session/request_permission for every proposal that waits for a
   human, showing the summary, the verifiers' verdicts and the guard result.
@@ -27,7 +27,7 @@ from acp.schema import (AgentCapabilities, AgentMessageChunk, AgentPlanUpdate, C
                         ToolCallProgress, ToolCallStart, ToolCallUpdate)
 
 from . import __version__, config, db, logbook
-from .ai import agents, autopilot, llm, proposals, reporter, rules
+from .ai import autopilot, llm, pipeline, proposals, reporter, rules
 from .i18n import t
 from .services import people as ppl
 from .services import projects as prj
@@ -68,10 +68,11 @@ def ensure_database() -> None:
 
 def operator() -> dict:
     conn = db.connect()
-    pid = os.environ.get("LACZNIK_ACP_USER")
-    person = ppl.get_person(conn, int(pid)) if pid and pid.isdigit() else None
+    pid = (os.environ.get("LACZNIK_ACP_USER") or "").strip()      # a person id or a full name
+    person = ppl.get_person(conn, int(pid)) if pid.isdigit() else \
+        (db.row(conn, "SELECT * FROM people WHERE full_name = ? AND active = 1", (pid,)) if pid else None)
     if not person:
-        person = db.row(conn, "SELECT * FROM people WHERE role = 'admin' AND active = 1 ORDER BY id LIMIT 1")
+        person = db.row(conn, "SELECT * FROM people WHERE role = 'supervisor' AND active = 1 ORDER BY id LIMIT 1")
     conn.close()
     return {**person, "is_ai": False}
 
@@ -164,8 +165,8 @@ class LacznikAgent(Agent):
     async def _run(self, sid: str, sess: dict, text: str) -> None:
         loop = asyncio.get_running_loop()
         queue: asyncio.Queue = asyncio.Queue()
-        steps = [["Routing", "in_progress"], ["Agents + tools", "pending"], ["Verification (2 models)", "pending"],
-                 ["Decision", "pending"]]
+        steps = [["Understand (language model)", "in_progress"], ["Resolve names + decision models", "pending"],
+                 ["Verification", "pending"], ["Policy decision", "pending"]]
         await self._plan(sid, [tuple(s) for s in steps])
 
         def emit(ev: dict) -> None:
@@ -173,7 +174,7 @@ class LacznikAgent(Agent):
 
         def work(conn: Any) -> dict:
             try:
-                return agents.run(conn, text, sess["actor"], lang=sess["lang"], source="acp",
+                return pipeline.run(conn, text, sess["actor"], lang=sess["lang"], source="acp",
                                   session_id=f"acp-{sid}", on_event=emit)
             finally:
                 loop.call_soon_threadsafe(queue.put_nowait, None)
@@ -188,15 +189,16 @@ class LacznikAgent(Agent):
             kind = ev["type"]
             if kind == "mode" and ev["mode"] == "rules":
                 await self._say(sid, "ℹ " + t("rules_header", sess["lang"]) + "\n")
-            elif kind == "route":
+            elif kind == "understand":
                 steps[0][1], steps[1][1] = "completed", "in_progress"
-                steps[1][0] = "Agents: " + ", ".join(ev["agents"])
+                steps[0][0] = f"Understood ({ev['method']}): " + (", ".join(ev["actions"]) or ev["kind"])
                 await self._plan(sid, [tuple(s) for s in steps])
-            elif kind == "tool":
-                cid = f"t{n}"
-                title = f"{ev['agent']} · {ev['tool']}"
-                await self._tool_start(sid, cid, title, TOOL_KIND.get(ev["kind"], "other"), ev["args"])
-                await self._tool_done(sid, cid, ev["result_preview"])
+            elif kind == "proposal":
+                p = ev["proposal"]
+                cid = f"p{p['id']}"
+                await self._tool_start(sid, cid, f"#{p['id']} {p['summary']}", TOOL_KIND.get("write", "other"),
+                                       {"why": p.get("why", "")})
+                await self._tool_done(sid, cid, p.get("why") or p["status"])
             elif kind == "verify":
                 steps[1][1], steps[2][1] = "completed", "in_progress"
                 await self._plan(sid, [tuple(s) for s in steps])
@@ -262,7 +264,7 @@ class LacznikAgent(Agent):
             res = await self._in_thread(lambda c: autopilot.cycle(c, force=True))
             await self._tool_done(sid, "autopilot", json.dumps(res, ensure_ascii=False))
             latest = await self._in_thread(lambda c: proposals.listing(c, limit=10))
-            lines = agents._outcome_lines([p for p in latest if p["status"] != "draft"][:10], lang)
+            lines = pipeline.outcome_lines([p for p in latest if p["status"] != "draft"][:10], lang)
             await self._say(sid, "\n".join(lines) or json.dumps(res, ensure_ascii=False))
         elif cmd == "/report":
             def make(c: Any) -> str:
@@ -288,9 +290,10 @@ class LacznikAgent(Agent):
                                   else t("r_chain_bad", lang, id=res["first_bad_id"])))
         elif cmd == "/offline":
             on = arg in ("on", "1", "true", "tak")
-            await self._in_thread(lambda c: (db.set_setting(c, "ai_mode", "rules" if on else "auto")))
+            await self._in_thread(lambda c: db.set_setting(c, "cloud_off", "1" if on else "0"))
             llm.set_force_offline(on)
-            await self._say(sid, "AI: " + ("rule mode (simulated outage)" if on else "auto"))
+            await self._say(sid, "AI: " + ("cloud cut off: local model (Ollama) if running, otherwise rule mode" if on
+                                           else "cloud restored"))
         elif cmd == "/lang" and arg in config.LANGS:
             sess["lang"] = arg
             await self._say(sid, f"Language: {arg}")

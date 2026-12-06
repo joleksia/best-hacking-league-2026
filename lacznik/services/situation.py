@@ -95,7 +95,7 @@ def counts(conn: sqlite3.Connection, project_id: int | None = None) -> dict:
     return {
         "on_duty": db.scalar(conn, "SELECT COUNT(*) FROM people WHERE active = 1 AND status = 'on_shift'") or 0,
         "available": db.scalar(conn, "SELECT COUNT(*) FROM people WHERE active = 1 AND status = 'available' "
-                                     "AND role != 'admin'") or 0,
+                                     "AND role = 'volunteer'") or 0,
         "people": db.scalar(conn, "SELECT COUNT(*) FROM people WHERE active = 1") or 0,
         "sites": len(sites),
         "occupancy": sum(s["occupancy"] for s in sites),

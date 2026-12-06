@@ -15,28 +15,31 @@
     <a class="brand" href="/"><span class="dot"></span>Łącznik</a>
     {% set path = request.url.path %}
     <nav class="nav">
-      {% if is_staff %}
+      {% if is_supervisor %}
       <a href="/" class="{{ 'on' if path == '/' }}">{{ _('nav_dashboard') }}</a>
       {% endif %}
-      <a href="/me" class="{{ 'on' if path == '/me' or (not is_staff and path == '/') }}">{{ _('nav_me') }}</a>
+      <a href="/me" class="{{ 'on' if path == '/me' or (not is_supervisor and path == '/') }}">{{ _('nav_me') }}</a>
       <a href="/assistant" class="{{ 'on' if path.startswith('/assistant') }}">{{ _('nav_assistant') }}</a>
       <a href="/map" class="{{ 'on' if path.startswith('/map') }}">{{ _('nav_map') }}</a>
       <a href="/projects" class="{{ 'on' if path.startswith('/projects') }}">{{ _('nav_projects') }}</a>
-      {% if is_staff %}
+      {% if is_supervisor %}
       <a href="/people" class="{{ 'on' if path.startswith('/people') }}">{{ _('nav_people') }}</a>
       {% endif %}
       <a href="/trainings" class="{{ 'on' if path.startswith('/trainings') }}">{{ _('nav_trainings') }}</a>
       <a href="/logistics" class="{{ 'on' if path.startswith('/logistics') }}">{{ _('nav_logistics') }}</a>
       <a href="/org" class="{{ 'on' if path.startswith('/org') }}">{{ _('nav_org') }}</a>
-      {% if is_staff %}
+      {% if is_supervisor %}
       <a href="/approvals" class="{{ 'on' if path.startswith('/approvals') }}">{{ _('nav_approvals') }}{% if pending_count %} <span class="badge amber">{{ pending_count }}</span>{% endif %}</a>
       <a href="/log" class="{{ 'on' if path.startswith('/log') }}">{{ _('nav_log') }}</a>
       {% endif %}
-      {% if user.role == 'admin' %}
-      <a href="/settings" class="{{ 'on' if path.startswith('/settings') }}">{{ _('nav_settings') }}</a>
+      {% if is_supervisor %}
+      <a href="/settings" class="{{ 'on' if path.startswith('/settings') or path.startswith('/ai/') }}">{{ _('nav_settings') }}</a>
       {% endif %}
     </nav>
     <div class="top-right">
+      {% if ai and is_supervisor %}
+      <form method="post" action="/autopilot/toggle" class="inline"><button class="pill autopilot {{ 'on' if ai.autonomy != 'manual' else 'off' }}" title="{{ _('autopilot_toggle_hint') }}">{{ '🤖 ' ~ _('autopilot') ~ ': ' ~ _('on') if ai.autonomy != 'manual' else '✋ ' ~ _('aut_manual') }}</button></form>
+      {% endif %}
       {% if ai %}
       <span class="pill {{ ai.mode }}" id="aipill" title="{{ ai.model }} · {{ _('autonomy') }}: {{ ai.autonomy }}"><span class="led"></span><span class="txt">{{ _('ai_' ~ ai.mode) }}</span></span>
       {% endif %}
@@ -64,9 +67,32 @@
   {% block content %}{% endblock %}
 </main>
 <div id="toasts"></div>
+{% if user and not path.startswith('/assistant') %}
+<button id="qa-fab" class="qa-fab" type="button" aria-controls="qa" aria-expanded="false" title="{{ _('qa_open') }} (Ctrl+K)" aria-label="{{ _('qa_open') }}">✦</button>
+<div id="qa" class="qa" hidden role="dialog" aria-label="{{ _('qa_open') }}">
+  <div class="qa-log" id="qa-log" hidden aria-live="polite"></div>
+  <div class="qa-props" id="qa-props" hidden></div>
+  <form class="qa-bar" id="qa-form">
+    <span class="qa-logo" aria-hidden="true">✦</span>
+    <textarea id="qa-input" rows="1" placeholder="{{ _('qa_placeholder') }}" aria-label="{{ _('qa_placeholder') }}"></textarea>
+    <a class="qa-full" href="/assistant">{{ _('qa_full') }}</a>
+    <button type="button" class="qa-mic" id="qa-mic" title="{{ _('voice_mic') }}" aria-label="{{ _('voice_mic') }}">🎤</button>
+    <button class="qa-send" id="qa-send" aria-label="{{ _('send') }}">↑</button>
+    <button type="button" class="qa-close" aria-label="{{ _('qa_close') }}">×</button>
+  </form>
+  <div class="qa-hint">{{ _('qa_hint') }}</div>
+</div>
+<script>window.QA = {{ {'thinking': _('thinking'), 'verify': _('ev_verify'), 'rules': _('ai_rules'), 'approve': _('btn_approve'),
+  'reject': _('btn_reject'), 'approveAll': _('qa_approve_all'), 'error': _('error'), 'why': _('tr_show'),
+  'staff': is_supervisor}|tojson }};</script>
+{% endif %}
 <script>window.LZ = {lang: "{{ lang }}", loggedIn: {{ 'true' if user else 'false' }}, t: {
   noNotif: "{{ _('no_notifications') }}", all: "{{ _('see_all') }}" }};</script>
 <script src="/static/js/app.js"></script>
+{% if user %}<script>window.VOICE_T = {{ {'start': _('voice_start'), 'busy': _('voice_busy'), 'done': _('voice_done'),
+  'note': _('voice_note'), 'denied': _('voice_denied'), 'error': _('error')}|tojson }};</script>
+<script src="/static/js/voice.js"></script><script src="/static/js/cards.js"></script>{% endif %}
+{% if user and not path.startswith('/assistant') %}<script src="/static/js/quick_assistant.js"></script>{% endif %}
 {% block scripts %}{% endblock %}
 </body>
 </html>

@@ -36,11 +36,11 @@
       <tr><th>#</th><th>{{ _('item') }}</th><th class="num">{{ _('qty') }}</th><th>{{ _('route') }}</th><th class="num">{{ _('priority') }}</th><th></th></tr>
       {% for r in reservations %}
       <tr><td>{{ r.id }}</td><td>{{ r.item_name }}<br><small>{{ _('by') }}: {{ r.created_by }}</small></td><td class="num">{{ r.qty|n }} {{ r.unit }}</td><td><small>{{ r.warehouse_name }} → {{ r.site_name or '—' }}</small></td><td class="num">{{ r.priority }}</td>
-        <td class="btns">{% if is_staff %}<form method="post" action="/reservations/{{ r.id }}/fulfill" class="inline"><button class="btn ok sm" title="{{ _('fulfill_hint') }}">✓ {{ _('delivered') }}</button></form>
+        <td class="btns">{% if is_supervisor %}<form method="post" action="/reservations/{{ r.id }}/fulfill" class="inline"><button class="btn ok sm" title="{{ _('fulfill_hint') }}">✓ {{ _('delivered') }}</button></form>
           <form method="post" action="/reservations/{{ r.id }}/cancel" class="inline"><button class="btn sec sm">✗</button></form>{% endif %}</td></tr>
       {% else %}<tr><td colspan="6" class="empty">—</td></tr>{% endfor %}
     </table></div>
-    {% if is_staff %}
+    {% if is_supervisor %}
     <details><summary>{{ _('allocation_plan') }}</summary>
       <form method="get" class="row"><select name="item">{% for it in items %}<option value="{{ it.id }}" {{ 'selected' if alloc and alloc.item.id == it.id }}>{{ it.name }}</option>{% endfor %}</select><button class="btn sec sm">{{ _('show') }}</button></form>
       {% if alloc %}
@@ -57,7 +57,7 @@
       {% for lot in expiring %}
       <tr><td>{{ lot.item_name }}<br><small>{{ lot.location_name }} · {{ lot.lot_code or '' }}</small></td><td class="num">{{ lot.qty|n }} {{ lot.unit }}</td>
         <td><span class="badge {{ 'red' if lot.expired else 'amber' }}">{{ lot.expires_on }}</span></td>
-        <td>{% if is_staff %}<form method="post" action="/lots/{{ lot.id }}/dispose" class="inline"><button class="btn sec sm">{{ _('dispose') }}</button></form>{% endif %}</td></tr>
+        <td>{% if is_supervisor %}<form method="post" action="/lots/{{ lot.id }}/dispose" class="inline"><button class="btn sec sm">{{ _('dispose') }}</button></form>{% endif %}</td></tr>
       {% else %}<tr><td class="empty">—</td></tr>{% endfor %}
     </table>
     <small class="muted">{{ _('fefo_note') }}</small>
@@ -77,7 +77,7 @@
   {% endfor %}
 </div>
 
-{% if is_staff %}
+{% if is_supervisor %}
 <div class="grid g3" style="margin-top:1rem">
   {% set locs %}{% for w in warehouses %}<option value="warehouse:{{ w.id }}">{{ w.name }}</option>{% endfor %}{% for s in sites %}<option value="site:{{ s.id }}">{{ s.name }}</option>{% endfor %}{% endset %}
   <form method="post" action="/logistics/receive" class="card">
@@ -110,12 +110,12 @@
 <div class="card" style="margin-top:1rem">
   <h2>{{ _('assets') }}</h2>
   <div class="table-wrap"><table>
-    <tr><th>{{ _('r_asset') }}</th><th>{{ _('status') }}</th><th>{{ _('location') }}</th><th class="num">{{ _('r_fuel') }}</th><th class="num">{{ _('r_runtime') }}</th>{% if is_staff %}<th></th>{% endif %}</tr>
+    <tr><th>{{ _('r_asset') }}</th><th>{{ _('status') }}</th><th>{{ _('location') }}</th><th class="num">{{ _('r_fuel') }}</th><th class="num">{{ _('r_runtime') }}</th>{% if is_supervisor %}<th></th>{% endif %}</tr>
     {% for a in assets %}
     <tr><td><b>{{ a.name }}</b><br><small>{{ a.kind }} · {{ a.serial or '' }}{% if a.team_name %} · {{ a.team_name }}{% endif %}</small></td><td><span class="badge b-{{ 'in_progress' if a.status == 'in_use' else a.status }}">{{ _('as2_' ~ a.status) }}</span></td><td>{{ a.location_name }}</td>
       <td class="num">{{ a.fuel_now if a.fuel_now is not none else '—' }}{% if a.fuel_capacity_l %}/{{ a.fuel_capacity_l|n }}{% endif %}</td>
       <td class="num">{% if a.runtime_h is not none %}<span class="badge {{ 'red' if a.low else 'green' }}">{{ a.runtime_h }} h</span>{% else %}—{% endif %}</td>
-      {% if is_staff %}<td style="min-width:16rem">
+      {% if is_supervisor %}<td style="min-width:16rem">
         {% if a.fuel_capacity_l %}
         <form method="post" action="/assets/{{ a.id }}/refuel" class="row" style="flex-wrap:nowrap">
           <input type="number" step="any" min="0" name="liters" placeholder="L" style="width:5rem" required>

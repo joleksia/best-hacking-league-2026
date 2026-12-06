@@ -2,7 +2,7 @@
 
 > Paste everything below the line into a new agent session and attach the repository
 > (`https://github.com/joleksia/best-hacking-league-2026`, branch `master`, or the team's local folder).
-> State as of Saturday 5 Dec 2026, ~20:15 CET.
+> State as of Sunday 6 Dec 2026, ~01:30 CET (after the "model reads, code decides" rebuild).
 
 ---
 
@@ -18,19 +18,19 @@ Rules you must follow:
 2. **Never print, log, copy or commit API keys.** `.env` holds `ZAI_API_KEY` (and maybe `OPENROUTER_API_KEY`). When
    you must look at `.env`, mask values (`sed -E 's/(KEY=).*/\1***/'`). Remote file tools may refuse to write `.env`:
    then tell the user the exact lines to change by hand.
-3. **Keep all 48 tests green** (`pytest`) and `pyflakes lacznik tests` clean after every change. Add tests for every new
+3. **Keep all 80 tests green** (`pytest`) and `pyflakes lacznik tests` clean after every change. Add tests for every new
    behaviour (the suite uses a scripted fake model, `tests/conftest.py::FakeLLM`).
 4. **Python 3.11+** (FastAPI 0.165.2 requires it). Pinned versions are in `requirements.txt`; don't bump without need.
 5. **Offline first.** Every feature must work in rule mode (no model reachable). Cloud models are optional.
 6. **Four languages** for every UI string: Polish (primary), English, Ukrainian, Russian, as 4-tuples in
    `lacznik/i18n_ui.py` (UI) or `lacznik/i18n.py` (log/outcome text). A test fails on untranslated template text.
 7. **Agents propose, code decides, humans approve.** Never let a model write to the database directly; every write
-   goes through a proposal → guard → verifiers → policy (see §5).
+   goes through a proposal → guard → verifier → policy (see §5).
 8. Read before you edit; match the existing style (small functions, services raise `ServiceError` with translated
    messages, app-side timestamps via `db.ts()`, hash-chained log via `logbook.add`).
 9. Ask the user only when a choice is theirs and costly to undo. Otherwise pick the sensible default and say so.
 10. Physical facts (delivery done, fuel added, person checked out) are recorded by humans only; skills, certificate
-    verification and training results are granted by human staff only.
+    verification and training results are granted by human supervisors only.
 
 ## 1. Hackathon context
 
@@ -71,6 +71,13 @@ An AI-powered, simplified rebuild of **Sahana Eden** (disaster-management platfo
 - Autonomy: read status of staff/volunteers, assign tasks, notify staff, summarise and report.
 - Communication input channels (radio, SMS…) deferred to `FUTURE.md`.
 
+**Changed by the team later on 5 Dec (already implemented):** only two roles, **Supervisor** (full access) and
+**Volunteer** (admin → supervisor, staff removed); every incident is its own project, created by the AI; several
+supervisors per project and several projects per supervisor; **autopilot is the default** with a one-click switch
+to manual; volunteers must not need the portal (the schedule counts as worked time); a staffing decision tree in
+code and docs; **only one verifier** (verifier 2 retired); the AI decision log lives under Settings. The team's open
+to-do list is `FUTURE.md` §0.
+
 Decisions already taken: cluster = functional sector (UN cluster idea) containing teams with leaders; project = one
 operation, open-ended, phases recorded as status updates; seeded scenario = winter blackout in Warsaw-Mokotów;
 hero moment = cut the cloud on stage and the system keeps working in rule mode, a phone on local Wi-Fi gets the
@@ -96,8 +103,8 @@ python -m lacznik install-acp                            # registers "Lacznik" i
 Other commands: `reset` (fresh demo relative to now), `shelters fetch` (official PSP CSV when online), `backup`,
 `verify` (log hash chain), `tamper` (demo: corrupt an entry), `acp` (stdio agent).
 
-Demo accounts (PIN **1234**): Ewa Zielińska (admin), Tomasz Wójcik (staff, shelter manager, shelter A), Agnieszka
-Lewandowska, Piotr Kamiński (logistics), Maria Dąbrowska (medical), Oksana Melnyk (staff); volunteers Anna Kowalska,
+Demo accounts (PIN **1234**): supervisors Ewa Zielińska, Tomasz Wójcik (shelter manager, shelter A), Agnieszka
+Lewandowska, Piotr Kamiński (logistics), Maria Dąbrowska (medical), Oksana Melnyk; volunteers Anna Kowalska,
 Ołeh Kowalenko, Kacper Mazur, Zofia Krawczyk, Michał Piotrowski, Natalia Grabowska, Jan Pawlak.
 
 Seeded problems the agents/autopilot should find: Anna would break the 24 h limit on tonight's medical shift
@@ -110,9 +117,9 @@ first-aid training tomorrow.
 
 ```
 lacznik/
-  __main__.py        CLI (setup, reset, serve, acp, install-acp, doctor, shelters, backup, verify, tamper)
+  __main__.py        CLI (setup, reset, serve, acp, mcp, install-acp, doctor, shelters, backup, verify, tamper, tools-doc)
   config.py          paths, .env loader (existing env vars win), limits: MAX_HOURS_24H, MAX_CONTINUOUS_H,
-                     FATIGUE_RED, STOCK_CRITICAL_H, LLM_TIMEOUT_S, MAX_AGENT_STEPS=6, MAX_PROPOSALS_PER_RUN=6
+                     FATIGUE_RED, STOCK_CRITICAL_H, LLM_TIMEOUT_S, MAX_PROPOSALS_PER_RUN=20 (steps per request)
   db.py              SQLite helpers, tx() = BEGIN IMMEDIATE, frozen_time for seeding, init_db runs schema.sql
                      (CREATE IF NOT EXISTS, so new tables appear in old DBs at startup; new COLUMNS need a migration)
   schema.sql         all tables (organizations, clusters, teams, people, skills, certificates, trainings, shifts,
@@ -121,28 +128,46 @@ lacznik/
   logbook.py         hash-chained "black box" log (SHA-256, prev_hash), verify_chain()
   seed.py            demo scenario (events executed through services with frozen clocks)
   i18n.py, i18n_ui.py  translations (4-tuples pl, en, uk, ru); t(key, lang, **kw)
-  services/          business rules, no AI: people (skills, certs, trainings), fatigue (score, eligibility,
+  services/          business rules, no AI: incidents (open_incident: project + supervisors + tasks + call-out), people (skills, certs, trainings), fatigue (score, eligibility,
                      candidates, call_out), inventory (FEFO lots, reservations, transfers, forecast, expiry,
                      assets/generators), projects (projects, tasks, priority, sites, occupancy), shelters (PSP data),
                      reports (PDF/CSV), situation (alerts), notify
-  ai/
-    llm.py           OpenAI-compatible client for every provider, failover chains, thinking control, doctor()
-    tools.py         17 read tools + 12 write tools (ToolContext carries conn, actor, project_id, run_id, trace)
-    agents.py        router + 4 domain agents, tool loop, verification, one revision round, policy, answer
-    proposals.py     proposal lifecycle, guard, decide_explained (rule codes), execute, approve/reject, plans
-    verify.py        two verifier roles in parallel, strict JSON verdicts
-    trace.py         decision trace (ai_runs, ai_steps), SHA-256 sealing in the log, integrity check, JSON export
-    rules.py         deterministic planner + rule-mode chat answer
+  ai/                "the model reads, code decides" (docs/ARCHITECTURE.md)
+    pipeline.py      orchestrator run(): understand → ask | resolve → decide → plan → guard/verifier/policy → act
+                     → explain; chat memory (session_ctx:<session> setting, last 4 turns)
+    understand.py    ONE structured-output LLM call → Intent {language, kind act/ask/chat, actions[{action, args
+                     with NAMES}], ask{topics, about}, reply}; validate() against the catalog; with_parser() = no model
+    intents.py       action catalog derived from the tool registry: id params → name slots, DECIDABLE slots (*),
+                     macros fill_shifts / staffing_review / supply_review; known_records() = labels the model copies
+    resolve.py       names → records: fold (diacritics, Cyrillic, w→v), Polish inflection, aliases, ids only if
+                     the label agrees, pending records of earlier plan steps → {"$ref": step}
+    decide.py        decision models: hungarian(), best_for_shift/task, shift_of, fill_shifts (Hungarian),
+                     supply_need, best_warehouse; every Choice has why/alternatives/excluded
+    plan.py          Builder: resolve slots, decide empty ones, link refs, fold grant_skill into create_person,
+                     reasons by code, issues (ambiguous / not_found / missing / gap / no_choice)
+    answer.py        questions: topics → read tools run by code → model phrases the facts (fallback: rules)
+    proposals.py     lifecycle, guard, DECISION_TABLE / decide_explained, plan dependencies (refs, substitute,
+                     dr_waits_for_step, dr_step_failed), execute, approve/reject, plans
+    verify.py        verifier_1: does each step match the request + facts? strict JSON verdicts
+    tools.py, tools_admin.py  22 read + 36 write tools (20 'on behalf'); tools_doc.py writes docs/AI_TOOLS.md
+    rules.py         staffing decision tree (fill via Hungarian) + supplies + urgent tasks + rule-mode answer
+    autopilot.py     alerts → notifications → decision models (no LLM) → verifier if reachable → policy
+    trace.py         decision trace (understand, resolve, decide, plan, lookup, proposal, verify, decision, answer)
+    llm.py           OpenAI-compatible client, failover chains, thinking control, doctor()
     reporter.py      report summary with [#id] citations, code checks, verifier check, deterministic fallback
-    autopilot.py     background cycle: alerts → notifications → agents (or rules) → proposals; backups
+    agents.py        compatibility shim (old import path) → pipeline
+  services/speech.py speech to text: cloud (OpenRouter Gemini 3.1 Flash Lite, input_audio) → local whisper
+                     (faster-whisper / openai-whisper / whisper.cpp / OpenAI-style) → voice note in the log
+  mcp_server.py      MCP stdio server (hand-written JSON-RPC): ask, read tools, act_<action> with name slots
   acp_agent.py       ACP stdio agent (plan streaming, tool calls, session/request_permission, slash commands)
   web/app.py         ~95 routes; templates/ (base, dashboard, me, assistant, map, projects, project, shifts,
                      people, person, person_form, org, trainings, training, logistics, approvals, ai_runs,
                      ai_run, log, notifications, settings, login, macros); static/css/app.css, static/js/*.js
 data/shelters/psp_snapshot.csv.gz   87,806 PSP refuge points, data date 2026-10-24 (offline copy)
-docs/  ARCHITECTURE.md (formulas, AI layer, policy), DATASETS.md, DEMO.md (5-min script), screenshots/
-FUTURE.md (deferred: comms input channels etc.), README.md, .env.example, acp.json.example, requirements.txt
-tests/ conftest.py (template DB per session, FakeLLM), test_core.py, test_ai.py, test_outputs.py — 48 tests
+docs/  ARCHITECTURE.md (formulas, AI pipeline, policy table), AI_MODES.md (mode + speech diagrams), AI_TOOLS.md
+       (generated), DECISION_TREE.md (staffing + Hungarian), PITCH.md (Polish pitch + jury Q&A), DATASETS.md, DEMO.md
+FUTURE.md (deferred: comms input channels etc.), README.md, .env.example, acp.json.example, mcp.json.example
+tests/ conftest.py (template DB, FakeLLM(intent=…), act(...)), test_core.py, test_ai.py, test_outputs.py — 80 tests
 ```
 
 Key formulas (details in docs/ARCHITECTURE.md): fatigue = 100·min(1, max(h24/12, continuous/8, (self−1)/4));
@@ -150,78 +175,63 @@ eligibility hard rules (red at shift start, 24 h and continuous limits at shift 
 task priority = 4·severity + 2·vulnerable + min(5, wait_min/15) + log2(1+people); consumption rate =
 max(modelled, measured); FEFO lots; allocation by priority, vulnerable share and deadline.
 
-## 5. AI layer: how it works now
+## 5. AI layer: how it works now ("the model reads, code decides", rebuilt 6 Dec)
 
-**Providers** (`ai/llm.py`): `provider:model` specs in failover chains per role. Providers: `openrouter`, `zai`
-(base `https://api.z.ai/api/paas/v4`, override with `ZAI_BASE_URL`), `ollama` (`http://localhost:11434/v1`),
-`lmstudio`, `llamacpp`, `custom`. A failing model cools down (60 s network, 30 s other, 300 s for 401/403/404).
+**Why it was rebuilt.** The old router + tool-calling domain agents failed in the user's real logs: invented ids
+(person 25/123/456, shift 192), requests routed to an agent without the needed tool, no way to chain "create a person,
+then grant a skill" (the step referenced a person that did not exist yet), small talk sent to operations, a local 8B
+model lost in the tool loop, and the agent improvising substitutions (a "digging" training became enrolment in the
+existing "sandbags" training). Now a model is used only to read a message and to phrase answers.
 
-Current user `.env` (keys masked): `ZAI_API_KEY` set, `OPENROUTER_API_KEY` empty,
-`LLM_PLANNER=openrouter:z-ai/glm-5.2,zai:glm-5.2`, verifiers named as OpenRouter models. Recommended verifier lines
-(the user must edit `.env` by hand):
-
-```
-LLM_VERIFIER_1=openrouter:qwen/qwen3.8-27b,zai:glm-4.7
-LLM_VERIFIER_2=openrouter:deepseek/deepseek-v4.1-flash,zai:glm-5.1
-LLM_THINKING=off
-```
-
-Even without that edit, `chain()` now auto-adds the default chain's configured models for a verifier role that has
-no usable model (Z.ai key only → `zai:glm-4.7`, `zai:glm-5.1`), and as a last resort the planner's models; Settings
-marks them "fallback". Same-family verifiers are weaker checkers: say so honestly in the pitch.
-
-**Thinking / truncation fix:** GLM 5.x thinks by default and reasoning tokens count against `max_tokens`, which
-caused cut-off or empty answers. `LLM_THINKING=off|low|on` (default off): Z.ai `thinking: {"type": "disabled"}`,
-falling back to `{"type": "enabled"}, reasoning_effort: "low"` (GLM-5.3 refuses "disabled"); OpenRouter
-`reasoning: {effort: "low", exclude: true}`. On HTTP 400/422 the next variant is tried, then `response_format` is
-dropped. If `finish_reason == "length"` with no usable output the call is retried with 3× budget (cap 16,000).
-
-**Pipeline** (`ai/agents.py`):
+**Pipeline** (`ai/pipeline.py`, used by the web chat, the floating assistant, ACP and MCP):
 
 ```
-request ─► router (planner model, JSON: agents, language, reason; keyword fallback; incident words force
-           ["operations","people"]) ─► 1–2 domain agents (people · logistics · operations · reports), tool loop
-           (max 6 steps). Read tools return facts; write tools create PROPOSALS (max 6 per request, autopilot 18;
-           extra write calls get an error telling the agent to combine needs)
-        ─► guard (code: permissions, skills, fatigue, stock, duplicates…) ─► blocked
-        ─► verifier_1 ‖ verifier_2 (fresh DB facts from each tool's facts(), not the planner's summary)
-        ─► any rejection → one revision round by that agent
-        ─► policy decide_explained(): rule codes dr_guard, dr_both_reject, dr_doubt, dr_verified,
-           dr_risk_needs_human, dr_rules_offline, dr_one_verifier, dr_no_verifiers
-        ─► executed | pending (waits for a human) | rejected | blocked ─► hash-chained log
+message ─► UNDERSTAND (understand.py): one JSON call; the prompt holds the action catalog (intents.py: name
+           slots, * = system chooses), KNOWN RECORDS (real labels to copy) and CONVERSATION SO FAR (memory).
+           No model / error ─► with_parser() (swap, replace, attendance, fill shifts, supplies, new incident)
+   ├─ chat ─► reply
+   ├─ ask  ─► answer.py: read tools for the topics/about run by code → the model phrases the facts
+   └─ act  ─► plan.py: RESOLVE (resolve.py) → DECIDE empty slots (decide.py) → PLAN with refs and code-written
+              reasons → proposals.create (guard; refs = deferred guard) → verify_all (verifier_1: matches the
+              request?) → settle (DECISION_TABLE; dependencies) → execute (guard again) → answer with reasons,
+              questions (❓) and outcome lines
 ```
 
-Autonomy setting (Settings): `manual` (nothing runs alone) · `assisted` (low risk runs when both verifiers approve)
-· `auto` (demo default: low + medium when both approve; high risk always waits). Model proposals with no verifier
-answering always wait for a human; deterministic rule-planner proposals may run within the same risk limits.
+Proposal sources: `assistant` (model read it), `parser` (always waits: `dr_parser_confirm`), `rules` (autopilot).
+Plan dependencies: args like `{"$ref": <proposal id>, "field": "person_id", "label": "…"}`; `proposals.substitute`
+fills them from the dependency's result when it has run; a waiting dependency → `dr_waits_for_step`, a failed one →
+`dr_step_failed`; `approve()` refuses a step whose dependency is not done ("approve #N first").
 
-**Tools** (`ai/tools.py`). Read (17): situation, list_people, person_profile (redacted: no phone/address/blood/
-allergies), fatigue_board, list_shifts, shift_candidates, task_candidates, list_trainings, list_tasks, list_sites,
-find_shelters, stock_status, forecast, expiring_stock, assets_status, allocation_plan, project_log.
-Write (12, risk): assign_task (medium), create_task (medium, volunteers may propose), assign_shift (medium),
-swap_shift (medium), relieve_person (medium), call_out_volunteers (medium: creates a shift for N people and assigns
-the best eligible, rested volunteers, notifies staff if short), notify_people (low), reserve_stock (medium),
-add_status_update (low), schedule_training (medium), record_occupancy (medium; only a number the human wrote),
-activate_shelter (high). Each write tool has guard(), describe(), facts().
+**Decision models** (`ai/decide.py`, `ai/rules.py`): hard constraints (`fatigue.check_assignment`) → weighted score
+(40 skill, 30 rest, 15 load, 10 language, 5 team) → `hungarian()` for several places (`fill_shifts`, also used by the
+autopilot's short-shift step). Supplies: `supply_need` (24 h forecast), `best_warehouse`, `supply_priority`.
 
-**Plans (new):** pending proposals are grouped by `run_id`; Approvals shows one card per request with a checkbox
-per step: *Approve selected* runs ticked steps in order (guard re-run) and rejects unticked ones; *Reject whole
-plan*. Routes `POST /plans/{run_id}/approve` (form `ids`), `POST /plans/{run_id}/reject`.
+**Models** (`ai/llm.py`): defaults planner `zai:glm-5.2`, reporter `zai:glm-5.2`, verifier
+`openrouter:qwen/qwen3.8-27b` (the only OpenRouter model; GLM is used only directly from Z.ai). Then the local
+`ollama:qwen3:8b` (`LLM_OFFLINE_MODEL` / `LLM_OFFLINE_VERIFIER`), then the parser. Without an OpenRouter key the
+verifier falls back to the planner's model (marked "fallback"). **The user's `.env` still had
+`LLM_PLANNER=openrouter:z-ai/glm-5.2,zai:glm-5.2` (it overrides defaults): they must set `LLM_PLANNER=zai:glm-5.2`
+and `LLM_REPORTER=zai:glm-5.2`.** Thinking control and truncation retries are unchanged (`LLM_THINKING=off`).
 
-**Decision trace (new):** `ai/trace.py`, tables `ai_runs` + `ai_steps`. Steps: route (agents, method, reason,
-model), thought (agent's visible text between tool calls; provider reasoning if thinking is on and returned),
-read (args + compact result), proposal (args, stated reason, guard), verify (facts + both verdicts with model),
-revise, decision (rule code, autonomy, risk, votes), error, mode, answer. A run with proposals is sealed: SHA-256 of
-its steps goes into a log entry (`log_ai_run`), and `/ai/runs/{id}` shows "trace intact" or "does NOT match".
-Pages: `/ai/runs` (list), `/ai/runs/{id}` (timeline + current status with approve buttons), `/ai/runs/{id}.json`.
-Links: "Why?" on every proposal card, "🧭 AI decision log" on Approvals, "Show reasoning" after each assistant
-answer (staff). Autopilot runs (AI and rule planner) are traced too.
+**Speech to text** (`services/speech.py`, `POST /api/assistant/voice`, `GET /voice/<file>`, `static/js/voice.js`):
+the browser converts any recording to 16 kHz mono WAV (MediaRecorder on https/localhost; `<input capture>` on phones
+over http) → `STT_CLOUD` (default `openrouter:google/gemini-3.1-flash-lite`, chat with `input_audio`; skipped when
+the "no cloud" switch is on) → `STT_LOCAL` (`auto` = faster-whisper, openai-whisper, whisper.cpp at
+`STT_WHISPERCPP_URL`, default `http://127.0.0.1:8080,http://127.0.0.1:2022`; whisper.cpp gets `language=auto`) →
+voice note saved in `data/voice` and logged. The user runs whisper.cpp (whisper small, Metal) on port 2022:
+`STT_LOCAL=whispercpp:http://127.0.0.1:2022`. The transcript goes into the text box; the person sends it.
 
-**Other AI parts:** rule mode (`ai/rules.py`) answers from computed facts and plans fixes without any model;
-reporter (`ai/reporter.py`) writes the report summary with `[#id]` citations, code rejects unknown ids and numbers
-not present in the cited entries, then a verifier checks; deterministic fallback summary. ACP agent streams the
-pipeline as an ACP plan, shows tool calls, asks `session/request_permission` for pending proposals; slash commands
-`/status /approvals /autopilot /report /verify /offline on|off /lang`.
+**MCP** (`python -m lacznik mcp`, `mcp.json.example`): tools `ask`, every read tool, `act_<action>` (name slots);
+`pipeline.run(..., intent=...)` skips understanding; source `mcp` counts as a human channel for on-behalf tools;
+acts as `LACZNIK_MCP_USER`.
+
+**Kept from before:** guard functions on every write tool, on-behalf tools (only a human supervisor in chat/ACP/MCP,
+run in their name), autonomy levels (auto default / assisted / manual, header switch), plans on Approvals (one
+decision per request), decision trace sealed in the hash-chained log (`/ai/runs`), reporter with citations, ACP
+agent (plan now: understand → resolve + decide → verification → policy; slash commands unchanged), floating
+assistant (now with 🎤), incidents = projects (`open_incident`), skills catalog (`digging` separate from `sandbags`
+since a one-time migration; `create_skill` action; trainings may have no skill; a human-requested training is a
+duplicate only with the same title).
 
 ## 6. Data and licences
 
@@ -233,61 +243,60 @@ pipeline as an ACP plan, shows tool calls, asks `session/request_permission` for
 
 ## 7. Current state
 
-- All features in §2 exist (web + ACP), 48 tests pass on Python 3.11, 3.12, 3.13; pyflakes clean.
-- Verified locally with a scripted model; **not verified against live Z.ai from the build environment** (network
-  blocked there). The user has seen real GLM answers (they were being cut off; now fixed).
+- All features in §2 exist (web + ACP + MCP), 80 tests pass (Python 3.11+, also on the user's machine); pyflakes clean.
+- The new pipeline is verified with a scripted model only; **the understanding prompt has not been run against live
+  GLM-5.2 / Qwen3 8B from the build environment** (network blocked). First thing to do on the real laptop: try the
+  demo sentences (docs/PITCH.md §4) and look at the decision trace (understand step) for each.
 - Not tested: JetBrains Air on a real machine (especially Windows stdio), phones on a real LAN at the venue.
 - User's working copy: macOS, `/Users/esaty/Desktop/best-hacking-league-2026`, branch `master`. They commit and
-  push themselves. Remote tools cannot delete files there, so `git commit` from a remote shell would leave `.lock`
-  files: don't run git write commands in that folder; give the user the commands.
+  push themselves. If you can reach their folder, don't run git write commands from a remote shell that cannot
+  delete files (it leaves `.lock` files); give the user the commands.
 
 Known issues and gotchas:
 
-1. **Every assistant request attaches to the first active project** (`projects.default_project_id`). A new
-   incident at a new place (e.g. "fire at The Tide") lands in the Mokotów blackout project. → task F below.
-2. **No per-project visibility:** every staff member sees every project. → task G.
-3. Z.ai can rate-limit parallel calls (429): the two verifiers and the planner may hit it together; a 429 cools
-   the model down for 30 s and verdicts become "unavailable" (then the plan waits for a human, which is safe).
-4. If the user's Z.ai key is a **GLM Coding Plan** key, the general endpoint may refuse it; the coding endpoint is
+1. Supervisors see every project (by design: "Supervisor = full access"). Volunteers see their own shifts/tasks.
+2. Z.ai can rate-limit parallel calls (429): planner and verifier may hit it together; a 429 cools the model down
+   for 30 s, the verdict becomes "unavailable" and the autopilot falls back to guard-only decisions.
+3. If the Z.ai key is a **GLM Coding Plan** key, the general endpoint may refuse it; the coding endpoint is
    `https://api.z.ai/api/coding/paas/v4` (set `ZAI_BASE_URL`). Check with `python -m lacznik doctor`.
-5. Proposal summaries are written in the language of the user who triggered them.
-6. The trace link is not shown inside the ACP agent (web only).
-7. Verifier fallback to the planner model (local-only setups) is a self-check: label it as such.
+4. Proposal summaries are written in the language of the user who triggered them.
+5. The trace link is not shown inside the ACP agent (web only).
+9. Restart `python -m lacznik serve` after pulling code: old processes keep running the old pipeline.
+10. The parser is deliberately small (fixed patterns); everything it reads waits for a human.
+6. Verifier fallback to the planner model (local-only setups) is a self-check: label it as such.
+7. Duplicate-incident check is deliberately strict (same name, or same place text); near-duplicates ("The Tide" vs
+   "The Tide, Wola") become separate projects. A merge feature is in FUTURE.md.
+8. The UI language list is pl/en/uk/ru; Turkish is planned (FUTURE.md §6).
 
 ## 8. Next tasks (in this order), with design and acceptance criteria
 
-Work in small commits; run tests after each. If time runs short, finish A, F, E and D first: they matter most for
-the judges.
+Work in small commits; run tests after each. If time runs short, finish A, E and D first: they matter most for the judges.
 
-### A. Staff-first, simpler, more attractive frontend
-- Primary user = shelter manager / staff on a phone or laptop. Admin view is secondary (offline mode will rarely
-  have an admin; at most 1–2 projects).
-- Navigation down to about 5 items for staff: **Today** (dashboard for *my* project: alerts, plans waiting,
-  people on shift with fatigue colours, critical stock), **Assistant**, **Plans** (approvals), **Map**, **People &
-  shifts**, with **Supplies** if it fits; move Organization, Trainings, Log, Settings under a "More" menu or the
-  user menu. Volunteers keep "Me" only (+ assistant if useful).
+### A. Supervisor-first, simpler, more attractive frontend
+- Primary user = a supervisor (shelter manager) on a phone or laptop. Volunteers mostly have no portal access.
+- Navigation down to about 5 items: **Today** (the current incident: alerts, plans waiting, people on shift with
+  fatigue colours, short shifts, critical stock), **Assistant**, **Plans** (approvals), **Map**, **People &
+  shifts**, with **Supplies** if it fits; move Organization, Trainings, Log under a "More" menu; Settings (with the
+  AI decision log) stays in the user menu. An incident picker at the top, since a supervisor may run several.
+- Add the **supervisor-on-behalf actions** for volunteers without phones (no-show, on break until, went home) as
+  two-tap buttons on the shift view (see FUTURE.md §0).
 - Big touch targets, one primary action per card, colour only with text labels, works at 380 px width.
 - Keep server-rendered Jinja + vanilla JS (no build step). Keep all routes working (tests hit them).
-- Acceptance: every page renders for admin/staff/volunteer (existing web test), mobile screenshots look clean,
+- Acceptance: every page renders for supervisor/volunteer (existing web test), mobile screenshots look clean,
   no untranslated strings.
 
-### B. Clear documentation of what the LLM can use
-- Generate `docs/AI_TOOLS.md` **from the registry** (e.g. `python -m lacznik tools-doc`): for each agent its persona
-  and tools; for each tool name, read/write, domains, risk, minimum role, parameters (with descriptions), required
-  params, what the guard checks, what facts verifiers get. Add the policy rule codes and the trace step kinds.
-- Add a test that fails when `docs/AI_TOOLS.md` is out of date with `REGISTRY`.
+### B. Done: tools documentation is generated
+- `python -m lacznik tools-doc` writes `docs/AI_TOOLS.md` from the registry (agents, read tools, write tools with
+  risk, on-behalf flag, who may ask, parameters); `test_ai_tools_doc_is_up_to_date` fails when it is stale, so
+  re-run the command after changing any tool.
 
-### C. Qwen, ready for offline use
-- Planner and verifiers must run on local Ollama models with **no code change**, only `.env`. Example local
-  setup to document and test with `doctor`: planner `ollama:qwen3:8b` (or the current Qwen size that fits the
-  laptop), verifiers from other families (e.g. a Gemma and a Llama/Phi/Mistral model) so verification stays
-  independent. Check current model names and tool-calling support in the Ollama library before writing them.
-- Qwen3 models think by default; find the current, documented way to switch thinking off on Ollama's
-  OpenAI-compatible endpoint (verify in Ollama docs; don't guess) and add it to `_reasoning_variants()` for
-  `ollama`/`lmstudio`/`llamacpp`, with the same "drop the option on HTTP 400/422" fallback.
-- `_parse_message()` already handles `<tool_call>{…}</tool_call>` text and strips `<think>…</think>`; add tests
-  with Qwen-style outputs. Add OpenRouter Qwen as a cloud stand-in (`openrouter:qwen/...`).
-- Document RAM/CPU expectations and timeouts (`LACZNIK_LLM_TIMEOUT`, default 60 s) for small laptops.
+### C. Live check of the understanding step (most important now)
+- With real keys: run the PITCH.md demo sentences in PL/EN/UK; in the trace check the intent (actions, names copied
+  from KNOWN RECORDS, decidable slots left empty). If GLM fills `*` slots itself or invents slots, tighten rules in
+  `understand.SYSTEM` and add a validator test. Same with the cloud switch on (Qwen3 8B reads): it needs only JSON
+  output, no tool calling; tune `LACZNIK_LOCAL_LLM_TIMEOUT`.
+- Speech: with the whisper.cpp server on :2022 and the cloud switch on, 🎤 a Polish sentence; check the language is
+  detected (not translated to English).
 
 ### D. Fewer features, a demo the presenters fully understand
 - Don't delete code (tests depend on it); hide secondary screens behind a setting (e.g. `LACZNIK_SIMPLE=1`,
@@ -307,52 +316,40 @@ the judges.
 - Show the decision trace id in ACP answers (e.g. "Trace: /ai/runs/<id>") when the web app runs.
 - Acceptance: a teammate who never saw the project can connect Air in 5 minutes by following the file.
 
-### F. The assistant creates projects (new incident = new project)
-- Recommended: one composite write tool `open_incident` (risk **high** → always a human decision, which is fine as
-  one plan) that atomically creates: a project (name, area/location text, optional coordinates or PSP point,
-  lead/supervisor chosen from eligible staff), the incident task (severity, people affected, unconfirmed numbers
-  in the description), optional volunteer call-out (count, skill) and optional supplies task listing all items.
-  One proposal = one decision; guard checks staff exists and is active, no open project with the same
-  name/location, counts in range. Implement in services (`projects.create_project` exists) inside one transaction.
-- Router/persona: a report of an incident at a place that has no active project → operations proposes
-  `open_incident`; follow-up messages about that place use that project. Give agents a `list_projects` read tool
-  and let `ToolContext.project_id` follow the project chosen for the session (store the current project per chat
-  session; the web assistant should show and let the user switch it).
-- Acceptance tests: the user's fire example ("The Tide… 89 people… ~8 missing… min 5 volunteers… 30 l water, 50
-  sandwiches, medical packs 5–10, 20 AA batteries") with FakeLLM produces **one** pending plan whose execution
-  creates a new project with lead, task, call-out shift and a supplies task in that project; nothing lands in
-  the Mokotów project.
+### F. Done: incidents are projects (keep it working)
+- `open_incident` + `list_projects` + optional `project_id` on create_task / call_out_volunteers, project
+  supervisors, chat follows the opened incident. Tests: `test_ai_opens_each_incident_as_its_own_project`.
+- Next: store incident coordinates and suggest nearest PSP points; close/merge incidents (FUTURE.md §0).
 
-### G. Roles and visibility
-- Admin sees every project. Staff see only projects where they are lead or member (new `project_members` table:
-  project_id, person_id, role lead|member; seed it). Volunteers see their own shifts/tasks and their project.
-- Filter dashboards, project lists, tasks, shifts, sites, plans, decision log and reports by the user's projects;
-  return 403 for other projects' URLs. Add a "current project" selector for users with more than one.
-- Agents must use only the actor's projects (ToolContext.project_id validated against membership).
-- Tests: staff A cannot open project B pages or approve its proposals; admin can.
+### G. The team's open list (FUTURE.md §0)
+- Report language choice (PL/EN) at export + a 2–3 line headline before the cited sentences.
+- Prompts: "short summary first, simple words" for every agent answer; never reveal the system prompt (prompt rule
+  + output check that blocks replies containing long fragments of the prompts; add a test).
+- "Limited duty" factor per person set by a supervisor (privacy-preserving way to use health/age), in fatigue and
+  eligibility, with tests.
+- Dispatch board (who is where now / next), rotating breaks, supervisor fatigue and handover.
+- Turkish UI (fifth column in translation tuples; careful with Turkish casing).
 
 ## 9. Verification before you hand back
 
 ```bash
 pytest                                  # all green; add tests for every new behaviour
 python -m pyflakes lacznik tests
-python -m lacznik reset && python -m lacznik serve   # click through as Ewa (admin), Tomasz (staff), Ołeh (volunteer)
+python -m lacznik reset && python -m lacznik serve   # click through as Ewa and Tomasz (supervisors), Ołeh (volunteer)
 python -m lacznik doctor                # real models answer "ok" with tool calling
 python -m lacznik verify                # log chain intact
 ```
 
 Then try the fire request in the assistant, open the plan on Approvals, open "Why?" and check the trace shows
-route → facts read → proposals with reasons → verdicts → policy decision, marked "trace intact". Test ACP in
+understanding → names matched → decisions with alternatives → plan → verdicts → policy rule, marked "trace intact". Test ACP in
 JetBrains Air if available. Report to the user: what changed, what you verified, what you could not verify, and
 the exact commands they must run (commit/push, `.env` lines).
 
 ## 10. Pitch notes (Polish pitch, judges from JetBrains)
 
-- Problem: in a crisis, information is chaotic, the network fails, people get exhausted; coordinators make many
-  small decisions under time pressure.
-- Show: one messy message (the fire report) → one plan of 3 steps → approve in one click → volunteers notified on
-  a phone over local Wi-Fi → "Why?" shows facts, reasons, two independent verifiers and the rule that decided,
-  sealed in the black box → pull the network: rule mode still swaps a tired volunteer → PDF report with an AI
-  summary where every sentence cites log entries → tamper with the log and `verify` catches it.
-- Be honest: cloud models today for hardware reasons, same code runs on Ollama; same-family verifiers are weaker
-  than mixed families.
+The pitch, the slide outline, the 3-minute demo and prepared answers to jury questions are in `docs/PITCH.md`
+(Polish). Core line: **„Model czyta. Kod decyduje.”** — the model turns a message into names; decision models choose
+(constraints → score → Hungarian); a verifier of another family checks the reading; one model call instead of ~15;
+no invented ids by construction; works cloud → local → no model (the autopilot never needed one); ACP and MCP with
+the same checks; signed decision trace. Be honest: cloud models for hardware reasons; offline the verifier is the
+same 8B model (a self-check).

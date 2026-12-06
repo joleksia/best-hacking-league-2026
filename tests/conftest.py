@@ -37,8 +37,12 @@ def db_path(template_db, tmp_path, monkeypatch) -> Path:
     llm._down_until.clear()
     llm._last.clear()
     llm.set_force_offline(False)
-    for var in ("OPENROUTER_API_KEY", "ZAI_API_KEY", "LLM_PLANNER", "LLM_VERIFIER_1", "LLM_VERIFIER_2", "LLM_REPORTER"):
+    for var in ("OPENROUTER_API_KEY", "ZAI_API_KEY", "LLM_PLANNER", "LLM_VERIFIER_1", "LLM_VERIFIER_2", "LLM_REPORTER",
+                "OLLAMA_API_KEY", "OLLAMA_BASE_URL"):
         monkeypatch.delenv(var, raising=False)
+    # tests never call a real local server; the offline (Ollama) step is tested explicitly
+    monkeypatch.setenv("LLM_OFFLINE_MODEL", "off")
+    monkeypatch.setenv("LLM_OFFLINE_VERIFIER", "off")
     return path
 
 
@@ -63,21 +67,29 @@ def staff(conn, name: str = "Ewa Zielińska") -> dict:
 
 
 class FakeLLM:
-    """Scripted stand-in for llm.chat: router, agent tool calls, verifiers, reporter."""
+    """Scripted stand-in for llm.chat: the understanding step (intent JSON), answers from facts, verifiers,
+    reporter. `intent` is a dict or a callable(messages) -> dict."""
 
-    def __init__(self, agent_script, verdicts=None, router=("people",), report=None):
-        self.agent_script = list(agent_script)  # list of callables(messages) -> Completion
+    def __init__(self, intent=None, verdicts=None, report=None, answer="Odpowiedź z faktów."):
+        self.intent = intent
         self.verdicts = verdicts or {}           # {"verifier_1": "approve"|"reject"|...}
-        self.router = list(router)
         self.report = report
+        self.answer = answer
         self.calls: list[tuple[str, int]] = []
+        self.prompts: list[str] = []             # system prompts of the understanding step
+        self.facts: list[str] = []               # what the answer step was given
 
     def __call__(self, role, messages, tools=None, json_mode=False, temperature=0.2, max_tokens=1500):
         from lacznik.ai import llm
         self.calls.append((role, len(messages)))
         sys = messages[0]["content"] if messages and messages[0]["role"] == "system" else ""
-        if role == "planner" and json_mode and "Choose which agents" in sys:
-            return llm.Completion(json.dumps({"agents": self.router, "language": "pl"}), [], "fake:router", 1)
+        if role == "planner" and json_mode and "turn each message into JSON" in sys:
+            self.prompts.append(sys)
+            data = self.intent(messages) if callable(self.intent) else self.intent
+            return llm.Completion(json.dumps(data or {"kind": "chat", "reply": "Cześć!"}), [], "fake:planner", 1)
+        if role == "planner" and "answer a question from a crisis coordinator" in sys:
+            self.facts.append(messages[1]["content"])
+            return llm.Completion(self.answer, [], "fake:planner", 1)
         if role in ("verifier_1", "verifier_2") and "safety verifier" in sys:
             payload = json.loads(messages[1]["content"])
             v = self.verdicts.get(role, "approve")
@@ -89,10 +101,13 @@ class FakeLLM:
                                                           for x in payload]}), [], f"fake:{role}", 1)
         if role == "reporter":
             return llm.Completion(json.dumps(self.report), [], "fake:reporter", 1)
-        if role == "planner" and tools:
-            step = self.agent_script.pop(0) if self.agent_script else (lambda m: llm.Completion("Gotowe.", [], "fake", 1))
-            return step(messages)
         return llm.Completion("{}", [], "fake:other", 1)
+
+
+def act(*actions, lang="pl", reply="Rozumiem."):
+    """An intent with the given actions: act(("swap_shift", {"from_person": "Anna"}), ...)."""
+    return {"language": lang, "kind": "act", "reply": reply,
+            "actions": [{"action": a, "args": args} for a, args in actions]}
 
 
 def tool_call(name: str, args: dict, call_id: str = "c1"):

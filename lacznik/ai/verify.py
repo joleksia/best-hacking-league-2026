@@ -1,4 +1,8 @@
-"""Independent verification of proposals by two models from different families.
+"""Independent verification of a plan by a model from a different family than the one that read the request.
+
+The remaining risk of the pipeline is a misread message (the decisions themselves are made by code),
+so the verifier answers one question per step: does this do what the person asked, and do the
+database facts support it?
 
 Why two different families: a model judging its own output tends to rate it higher
 (self-preference bias), and models from one family share blind spots. The verifiers do
@@ -15,18 +19,21 @@ from typing import Any
 from .. import config
 from . import llm
 
-VERIFIER_ROLES = ("verifier_1", "verifier_2")
+VERIFIER_ROLES = ("verifier_1",)   # verifier_2 retired on 5 Dec 2026: one checker is enough
 
 SYSTEM = """You are an independent safety verifier in an offline crisis-coordination system used in Poland.
-Another AI agent proposed the actions below. You check each one against FACTS taken directly from the database.
-You do not see other verifiers. Be strict but fair.
+A language model read the coordinator's REQUEST and the system turned it into the PLAN below. People, shifts,
+warehouses and quantities the request did not name were chosen by fixed decision rules (hard limits, then a
+score), explained in each step's "rationale". FACTS come straight from the database. You do not see other
+verifiers. Be strict but fair.
 
-APPROVE only if: every claim in the rationale is supported by FACTS; the people, tasks, shifts, items and sites
-exist in FACTS; the action respects the LIMITS; nobody vulnerable is put at risk; it is a sensible response to
-the request or alert.
-REJECT if any fact is contradicted or invented, a limit is broken, a better-qualified or less tired eligible
-person is clearly available without reason, the quantity is unjustified, or the action could cause harm.
-Use UNCERTAIN when the facts are not enough to decide.
+APPROVE a step if it does what the request asked (the right action, people, places and numbers as named in the
+request), adds nothing nobody asked for, FACTS support it and the LIMITS hold.
+REJECT if the step misreads the request (wrong person, place or number; an action nobody asked for), contradicts
+FACTS, breaks a limit, or could cause harm.
+UNCERTAIN if the request is too vague to tell.
+For autopilot plans (the request starts with "Autopilot") judge whether each step is a sensible fix of the
+problems listed.
 
 Answer with JSON only:
 {"reviews": [{"id": <proposal id>, "verdict": "approve" | "reject" | "uncertain", "reason": "<max 25 words>"}]}"""
@@ -78,7 +85,7 @@ def _review_one(role: str, request: str, proposals: list[dict]) -> list[dict]:
 
 
 def review(request: str, proposals: list[dict]) -> dict[int, list[dict]]:
-    """Run both verifiers in parallel. Returns {proposal_id: [verdict, verdict]}."""
+    """Run the verifier(s). Returns {proposal_id: [verdict, ...]}."""
     if not proposals:
         return {}
     with ThreadPoolExecutor(max_workers=len(VERIFIER_ROLES)) as ex:

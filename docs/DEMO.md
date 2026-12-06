@@ -17,7 +17,7 @@ occupancy from phone reports and finds the nearest overflow points. Hook: *"Na m
 otwartych: 111."*
 
 **C. "Powódź" — flood response.**
-Sandbag and digging trainings created on the spot, skills granted when staff mark participants as passed, then
+Sandbag and digging trainings created on the spot, skills granted when a supervisor marks participants as passed, then
 immediately used for task assignment (the training → skill → assignment loop). Hook: *"Godzina szkolenia, a po niej
 system wie, kogo wysłać na wał."*
 
@@ -43,12 +43,12 @@ with a correct, verified shift change.**
 | Time | Action | Say (PL) |
 |---|---|---|
 | 0:00–0:30 | Dashboard: alerts | „Blackout, minus 9. Dwa schronienia, 164 osoby, 40 wrażliwych. System sam liczy: wody na 10 godzin, agregat na 5, Anna ma 14 godzin pracy w dobie i nocny dyżur przed sobą.” |
-| 0:30–1:30 | Assistant (cloud): chip *„Kto jest najbardziej zmęczony…”* | „Agent od ludzi czyta fakty z bazy, proponuje zamianę. Dwa inne modele, z innych rodzin, sprawdzają ją niezależnie na świeżych danych — dopiero wtedy coś się zmienia.” Show the ✅ line with *weryfikacja 2/2*; Ołeh's phone shows the new shift. |
-| 1:30–2:15 | Click **Symuluj brak chmury** (or cut the uplink) | „Chmura zniknęła.” Pill turns amber *Tryb reguł*. „Telefony nadal są połączone — przez lokalne Wi-Fi.” |
-| 2:15–3:00 | **Uruchom autopilota** | Michał's evening generator shift is swapped to Wiktor, water for Shelter A is reserved, urgent tasks get assignees — offline, guard-checked, logged. Staff phone buzzes. |
+| 0:30–1:30 | Assistant (cloud): type or 🎤 say *„Znajdź zastępstwo za Annę Kowalską”* | „Model tylko czyta — zamienia zdanie na strukturę z nazwami. Dyżur Anny i zastępcę wybiera kod: twarde limity, potem ocena, przy wielu miejscach algorytm węgierski. Model z innej rodziny sprawdza, czy to jest to, o co prosiłem.” Show the ✅ line with the reason (*wynik 82/100 …*) and the *Dlaczego?* link (understanding → names → decision with the excluded people → verdict → rule); Ołeh's phone shows the new shift. |
+| 1:30–2:15 | Click **Symuluj brak chmury** (or cut the uplink) | „Chmura zniknęła.” Pill turns to *AI: lokalnie*: Qwen3 8B reads, whisper small transcribes 🎤 on this laptop. Stop Ollama → pill turns amber; „Zamień Annę Kowalską na Ołeha Kowalenko” still works through the parser and waits for approval. „Decyzje nigdy nie zależały od modelu — dlatego nic się nie zmieniło.” (Before the slot: `ollama pull qwen3:8b`, whisper.cpp server running; diagram in docs/AI_MODES.md.) |
+| 2:15–3:00 | **Sprawdź teraz** (Approvals) — the autopilot also runs by itself every 5 min | Michał's evening generator shift is swapped to Wiktor, water for Shelter A is reserved, urgent tasks get assignees — offline, guard-checked, logged. A supervisor's phone buzzes. |
 | 3:00–3:45 | JetBrains Air: `/approvals` (or a request that needs approval) | „To samo jądro w IDE przez ACP. Decyzja wysokiego ryzyka zawsze czeka na człowieka — tu jest prośba o zgodę.” Approve. |
 | 3:45–4:30 | Project → **Raport PDF**; then **Dziennik** | „Każde zdanie podsumowania wskazuje wpis w dzienniku. Liczby, których nie ma w cytowanych wpisach, są oznaczane. Dziennik to łańcuch SHA-256 — każda edycja jest widoczna.” |
-| 4:30–5:00 | Close | „Działa na jednym laptopie, z modelem w chmurze albo lokalnym — ten sam kod, inny plik .env. A bez żadnego modelu nadal chroni ludzi przed przemęczeniem.” |
+| 4:30–5:00 | Close | „Model czyta, kod decyduje. Jedno wywołanie modelu zamiast kilkunastu, zero wymyślonych identyfikatorów, każda decyzja z uzasadnieniem — w przeglądarce, w IDE przez ACP i dla każdego klienta MCP. A bez żadnego modelu nadal chroni ludzi przed przemęczeniem.” |
 
 Optional tamper demo for Q&A (shows the black box):
 ```bash
@@ -67,12 +67,13 @@ reset` restores the demo.
 
 ## Questions the jury may ask
 
-- *Why several models?* A model grading its own proposal tends to favour it; verifiers from other families with
-  fresh database facts catch invented names, wrong numbers and limit violations, and the guard in code catches the
-  rest regardless of any model.
-- *What does it do without AI?* Every limit, forecast, swap rule and reservation rule is deterministic code; the
-  models add language understanding, planning across domains and explanations.
+- *Why a second model?* The decisions are code; the remaining risk is a misread message. A verifier from another
+  family (a model grading its own output tends to favour it) checks each step against the request and fresh database
+  facts; the guard in code enforces the hard rules regardless of any model.
+- *What does it do without AI?* Every decision (who, how much, from where, whether it may run) is deterministic code;
+  models add language understanding and phrasing. Without them the parser reads common commands and the autopilot is
+  unchanged. More answers: [PITCH.md](PITCH.md) §5.
 - *Is personal data sent to the cloud?* No contact or health fields ever reach a model; tools return redacted
   views (name, role, skills, languages, fatigue).
-- *Local hardware?* Any OpenAI-compatible local server works (Ollama, LM Studio, llama.cpp). Verifiers only need
-  JSON output, so they can be small models.
+- *Local hardware?* Any OpenAI-compatible local server works (Ollama, LM Studio, llama.cpp). The verifier only needs
+  JSON output, so it can be a small model.

@@ -21,6 +21,24 @@
     <small class="muted">{{ s.ts|lt('%H:%M:%S') }}{% if s.model %} · {{ s.model }}{% endif %}</small></div>
   {% if s.kind == 'route' %}
     <div>→ <b>{{ d.agents|join(', ') }}</b> ({{ d.language }}) · {{ _('tr_m_' ~ d.method) }}{% if d.reason %} — {{ d.reason }}{% endif %}</div>
+  {% elif s.kind == 'understand' %}
+    <div><b>{{ d.kind }}</b>{% if d.method == 'parser' %} · {{ _('tr_by_parser') }}{% endif %}{% if d.language %} ({{ d.language }}){% endif %}{% if d.reply %} — {{ d.reply }}{% endif %}</div>
+    {% for a in d.actions %}<div class="mono">{{ a.action }} {{ a.args|pj(0) }}</div>{% endfor %}
+    {% if d.topics %}<div>? {{ d.topics|join(', ') }}{% if d.about %} · <span class="mono">{{ d.about|pj(0) }}</span>{% endif %}</div>{% endif %}
+    {% if d.dropped %}<div class="muted">✗ {{ d.dropped|join('; ') }}</div>{% endif %}
+  {% elif s.kind == 'resolve' %}
+    <ul class="plain">{% for r in d.resolutions %}<li>{{ r.slot }}: „{{ r.mention }}” → {% if r.status == 'ok' %}<b>{{ r.label }}</b> <small class="muted">({{ r.score }})</small>{% else %}<span style="color:var(--amber)">{{ r.status }}</span>{% for c in r.candidates %}{% if loop.first %}: {% endif %}{{ c.label }} ({{ c.score }}){% if not loop.last %}, {% endif %}{% endfor %}{% endif %}</li>{% endfor %}</ul>
+  {% elif s.kind == 'decide' %}
+    {% for x in d.decisions %}<div>{% if x.why %}<b>{{ x.label }}</b> — {{ x.why }} <small class="muted">[{{ x.model }}]</small>
+      {% if x.alternatives %}<div class="muted">↔ {% for e in x.alternatives %}{{ e.name }}{% if e.score is defined %} ({{ e.score }}){% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</div>{% endif %}
+      {% if x.excluded %}<div class="muted">✗ {% for e in x.excluded %}{{ e.name }}: {{ e.why }}{% if not loop.last %}; {% endif %}{% endfor %}</div>{% endif %}
+      {% else %}<span class="mono">[{{ x.model }}]</span> <details><summary>{{ _('tr_result') }}</summary><div class="pre mono">{{ x|pj }}</div></details>{% endif %}</div>{% endfor %}
+  {% elif s.kind == 'plan' %}
+    <ol>{% for st in d.steps %}<li><span class="mono">{{ st.tool }}</span> — {{ st.why }}</li>{% endfor %}</ol>
+    {% for i in d.issues %}<div>{% if i.kind in ('ambiguous', 'not_found', 'missing') %}❓{% else %}ℹ{% endif %} {{ i.text }}</div>{% endfor %}
+  {% elif s.kind == 'lookup' %}
+    <div>{{ (d.topics or [])|join(', ') }}{% if d.model %} · {{ d.model }}{% endif %}</div>
+    <details><summary>{{ _('tr_result') }}</summary><div class="pre mono">{{ d.facts|pj }}</div></details>
   {% elif s.kind == 'thought' %}
     {% if d.text %}<div class="pre">{{ d.text }}</div>{% endif %}
     {% if d.hidden_reasoning %}<details><summary>{{ _('tr_hidden') }}</summary><div class="pre">{{ d.hidden_reasoning }}</div></details>{% endif %}

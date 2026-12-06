@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS people (
     id                 INTEGER PRIMARY KEY,
     org_id             INTEGER NOT NULL REFERENCES organizations(id),
     team_id            INTEGER REFERENCES teams(id),
-    role               TEXT NOT NULL CHECK (role IN ('admin','staff','volunteer')),
+    role               TEXT NOT NULL CHECK (role IN ('supervisor','volunteer')),
     full_name          TEXT NOT NULL,
     phone              TEXT,
     email              TEXT,
@@ -354,6 +354,14 @@ CREATE TABLE IF NOT EXISTS notifications (
 CREATE INDEX IF NOT EXISTS idx_notif_person ON notifications(person_id, read_at);
 
 -- Every write an AI agent (or the rule planner) wants to make becomes a proposal first.
+-- Several supervisors per project (incident) and several projects per supervisor.
+CREATE TABLE IF NOT EXISTS project_supervisors (
+    project_id INTEGER NOT NULL REFERENCES projects(id),
+    person_id  INTEGER NOT NULL REFERENCES people(id),
+    added_at   TEXT,
+    PRIMARY KEY (project_id, person_id)
+);
+
 CREATE TABLE IF NOT EXISTS proposals (
     id          INTEGER PRIMARY KEY,
     ts          TEXT NOT NULL DEFAULT (datetime('now')),
@@ -370,6 +378,7 @@ CREATE TABLE IF NOT EXISTS proposals (
     verdicts    TEXT,                  -- JSON list of {verifier, model, verdict, reason}
     status      TEXT NOT NULL DEFAULT 'draft'
                 CHECK (status IN ('draft','pending','executed','rejected','failed','blocked')),
+    origin      TEXT NOT NULL DEFAULT 'ai',  -- human (a supervisor's own command) | ai (a model chose) | suggestion
     decided_by  TEXT,
     decided_at  TEXT,
     result      TEXT,                  -- JSON
@@ -392,7 +401,8 @@ CREATE TABLE IF NOT EXISTS ai_runs (
     mode        TEXT,                  -- ai | rules
     answer      TEXT,
     digest      TEXT,                  -- SHA-256 of the steps; copied into the hash-chained log
-    log_id      INTEGER REFERENCES log(id)
+    log_id      INTEGER REFERENCES log(id),
+    session_id  TEXT                   -- chat session, so an incident opened from a chat becomes its project
 );
 CREATE INDEX IF NOT EXISTS idx_ai_runs_ts ON ai_runs(ts);
 

@@ -21,7 +21,7 @@
 {% endif %}
 <form class="card flat row" method="get" style="margin-bottom:1rem">
   <input name="q" placeholder="{{ _('search_name') }}" value="{{ f.q }}" style="flex:2;min-width:10rem">
-  <select name="role" style="flex:1;min-width:8rem"><option value="">{{ _('all_roles') }}</option>{% for r in ['admin','staff','volunteer'] %}<option value="{{ r }}" {{ 'selected' if f.role == r }}>{{ _('role_' ~ r) }}</option>{% endfor %}</select>
+  <select name="role" style="flex:1;min-width:8rem"><option value="">{{ _('all_roles') }}</option>{% for r in ['supervisor','volunteer'] %}<option value="{{ r }}" {{ 'selected' if f.role == r }}>{{ _('role_' ~ r) }}</option>{% endfor %}</select>
   <select name="skill" style="flex:1;min-width:8rem"><option value="">{{ _('all_skills') }}</option>{% for s in skills %}<option value="{{ s.code }}" {{ 'selected' if f.skill == s.code }}>{{ s.name }}</option>{% endfor %}</select>
   <select name="team" style="flex:1;min-width:8rem"><option value="">{{ _('all_teams') }}</option>{% for tm in teams %}<option value="{{ tm.id }}" {{ 'selected' if f.team == tm.id|string }}>{{ tm.name }}</option>{% endfor %}</select>
   <button class="btn sec">{{ _('filter') }}</button>

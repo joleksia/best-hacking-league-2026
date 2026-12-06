@@ -6,6 +6,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import secrets
 import sqlite3
 from datetime import datetime, timedelta, timezone
@@ -84,6 +85,73 @@ def connect(path: str | Path | None = None) -> sqlite3.Connection:
 def init_db(conn: sqlite3.Connection) -> None:
     schema = (config.PACKAGE_DIR / "schema.sql").read_text(encoding="utf-8")
     conn.executescript(schema)
+    migrate(conn)
+
+
+def _columns(conn: sqlite3.Connection, table: str) -> list[str]:
+    return [r["name"] for r in conn.execute(f"PRAGMA table_info({table})")]
+
+
+def migrate(conn: sqlite3.Connection) -> None:
+    """Bring a database made by an older version up to date (idempotent, runs at every start).
+    - roles admin/staff -> supervisor (two roles only); SQLite cannot change a CHECK constraint,
+      so the people table is rebuilt (SQLite's documented 12-step procedure)
+    - columns added after the first release
+    - one-time backfill of project supervisors from projects.lead_id
+    - digging is its own skill (it was part of "sandbags" in the first catalog)
+    - interpreter skills for PL–EN, PL–RU, PL–DE next to PL–UA"""
+    sql = scalar(conn, "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'people'") or ""
+    if "'staff'" in sql:
+        cols = _columns(conn, "people")
+        indexes = [r["sql"] for r in conn.execute("SELECT sql FROM sqlite_master WHERE type = 'index' "
+                                                  "AND tbl_name = 'people' AND sql IS NOT NULL")]
+        new_sql = re.sub(r"CREATE TABLE\s+(IF NOT EXISTS\s+)?\"?people\"?", "CREATE TABLE people_new", sql, count=1)
+        new_sql = re.sub(r"CHECK\s*\(\s*role\s+IN\s*\([^)]*\)\s*\)", "CHECK (role IN ('supervisor','volunteer'))",
+                         new_sql, count=1)
+        select = ", ".join("CASE WHEN role IN ('admin','staff') THEN 'supervisor' ELSE role END" if c == "role" else c
+                           for c in cols)
+        conn.execute("PRAGMA foreign_keys = OFF")
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute(new_sql)
+            conn.execute(f"INSERT INTO people_new ({', '.join(cols)}) SELECT {select} FROM people")
+            conn.execute("DROP TABLE people")
+            conn.execute("ALTER TABLE people_new RENAME TO people")
+            for ix in indexes:
+                conn.execute(ix)
+            if conn.execute("PRAGMA foreign_key_check").fetchall():
+                raise sqlite3.IntegrityError("foreign key check failed after migrating people")
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+        finally:
+            conn.execute("PRAGMA foreign_keys = ON")
+    if "session_id" not in _columns(conn, "ai_runs"):
+        conn.execute("ALTER TABLE ai_runs ADD COLUMN session_id TEXT")
+    if "origin" not in _columns(conn, "proposals"):
+        conn.execute("ALTER TABLE proposals ADD COLUMN origin TEXT NOT NULL DEFAULT 'ai'")
+    if not get_setting(conn, "migrated_project_supervisors"):
+        with tx(conn):
+            conn.execute("""INSERT OR IGNORE INTO project_supervisors (project_id, person_id, added_at)
+                            SELECT id, lead_id, created_at FROM projects WHERE lead_id IS NOT NULL""")
+            set_setting(conn, "migrated_project_supervisors", "1")
+    if not get_setting(conn, "migrated_digging_skill") and scalar(conn, "SELECT COUNT(*) FROM skills"):
+        # the first catalog lumped digging into "sandbags"; they are different jobs. Only the untouched
+        # demo name is renamed; a catalog someone edited keeps its names.
+        with tx(conn):
+            conn.execute("""UPDATE skills SET name = 'Umacnianie wałów, worki z piaskiem'
+                            WHERE code = 'sandbags' AND name = 'Umacnianie, worki z piaskiem, kopanie'""")
+            conn.execute("""INSERT OR IGNORE INTO skills (code, name, category)
+                            VALUES ('digging', 'Kopanie, prace ziemne', 'field')""")
+            set_setting(conn, "migrated_digging_skill", "1")
+    if not get_setting(conn, "migrated_interpreter_skills") and scalar(conn, "SELECT COUNT(*) FROM skills"):
+        # interpreting is per language pair; the first catalog had only PL–UA
+        with tx(conn):
+            for code, name in (("interpreter_en", "Tłumaczenie PL–EN"), ("interpreter_ru", "Tłumaczenie PL–RU"),
+                               ("interpreter_de", "Tłumaczenie PL–DE")):
+                conn.execute("INSERT OR IGNORE INTO skills (code, name, category) VALUES (?, ?, 'care')", (code, name))
+            set_setting(conn, "migrated_interpreter_skills", "1")
 
 
 @contextlib.contextmanager

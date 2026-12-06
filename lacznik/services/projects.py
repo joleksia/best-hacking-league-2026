@@ -17,14 +17,16 @@ from .. import db, logbook
 from ..i18n import t
 from . import ServiceError, notify
 from .fatigue import fatigue
-from .people import actor_lang, is_staff, require_staff, skill_level
+from .people import actor_lang, is_supervisor, require_supervisor, skill_level
 
 
 # ---------------------------------------------------------------- projects
 def projects(conn: sqlite3.Connection, status: str | None = None) -> list[dict]:
     sql = """SELECT pr.*, p.full_name AS lead_name,
              (SELECT COUNT(*) FROM tasks x WHERE x.project_id = pr.id AND x.status NOT IN ('done','cancelled')) AS open_tasks,
-             (SELECT COUNT(*) FROM sites s WHERE s.project_id = pr.id AND s.status != 'closed') AS open_sites
+             (SELECT COUNT(*) FROM sites s WHERE s.project_id = pr.id AND s.status != 'closed') AS open_sites,
+             (SELECT group_concat(p2.full_name, ', ') FROM project_supervisors ps JOIN people p2 ON p2.id = ps.person_id
+              WHERE ps.project_id = pr.id) AS supervisor_names
              FROM projects pr LEFT JOIN people p ON p.id = pr.lead_id"""
     params: list[Any] = []
     if status:
@@ -34,9 +36,58 @@ def projects(conn: sqlite3.Connection, status: str | None = None) -> list[dict]:
 
 
 def project(conn: sqlite3.Connection, project_id: int) -> dict | None:
-    return db.row(conn, """SELECT pr.*, p.full_name AS lead_name, o.name AS org_name FROM projects pr
-                           LEFT JOIN people p ON p.id = pr.lead_id JOIN organizations o ON o.id = pr.org_id
-                           WHERE pr.id = ?""", (project_id,))
+    p = db.row(conn, """SELECT pr.*, p.full_name AS lead_name, o.name AS org_name FROM projects pr
+                        LEFT JOIN people p ON p.id = pr.lead_id JOIN organizations o ON o.id = pr.org_id
+                        WHERE pr.id = ?""", (project_id,))
+    if p:
+        p["supervisors"] = supervisors(conn, project_id)
+    return p
+
+
+# ---------------------------------------------------------------- supervisors (many per project, many projects each)
+def supervisors(conn: sqlite3.Connection, project_id: int) -> list[dict]:
+    return db.rows(conn, """SELECT p.id, p.full_name, p.phone FROM project_supervisors ps JOIN people p ON p.id = ps.person_id
+                            WHERE ps.project_id = ? AND p.active = 1 ORDER BY p.full_name""", (project_id,))
+
+
+def supervised_projects(conn: sqlite3.Connection, person_id: int) -> list[dict]:
+    return db.rows(conn, """SELECT pr.id, pr.name, pr.status FROM project_supervisors ps JOIN projects pr
+                            ON pr.id = ps.project_id WHERE ps.person_id = ? ORDER BY pr.status, pr.id DESC""",
+                   (person_id,))
+
+
+def least_loaded_supervisor(conn: sqlite3.Connection) -> int | None:
+    """The active supervisor with the fewest active projects (used when the AI opens an incident)."""
+    return db.scalar(conn, """SELECT p.id FROM people p WHERE p.active = 1 AND p.role = 'supervisor'
+                              ORDER BY (SELECT COUNT(*) FROM project_supervisors ps JOIN projects pr ON pr.id = ps.project_id
+                                        WHERE ps.person_id = p.id AND pr.status = 'active'), p.id LIMIT 1""")
+
+
+def add_supervisor(conn: sqlite3.Connection, project_id: int, person_id: int, actor: dict) -> None:
+    require_supervisor(actor, actor_lang(actor))
+    person = db.row(conn, "SELECT full_name, role, active FROM people WHERE id = ?", (person_id,))
+    if not person or person["role"] != "supervisor" or not person["active"]:
+        raise ServiceError(t("err_not_supervisor", actor_lang(actor)))
+    with db.tx(conn):
+        cur = conn.execute("INSERT OR IGNORE INTO project_supervisors (project_id, person_id, added_at) VALUES (?, ?, ?)",
+                           (project_id, person_id, db.ts()))
+        if cur.rowcount:
+            logbook.add(conn, "status", t("log_supervisor_added", "pl", name=person["full_name"]), project_id=project_id,
+                        actor_id=actor.get("id"), actor_label=actor.get("full_name"))
+
+
+def remove_supervisor(conn: sqlite3.Connection, project_id: int, person_id: int, actor: dict) -> None:
+    require_supervisor(actor, actor_lang(actor))
+    if len(supervisors(conn, project_id)) <= 1:
+        raise ServiceError(t("err_last_supervisor", actor_lang(actor)))
+    name = db.scalar(conn, "SELECT full_name FROM people WHERE id = ?", (person_id,))
+    with db.tx(conn):
+        conn.execute("DELETE FROM project_supervisors WHERE project_id = ? AND person_id = ?", (project_id, person_id))
+        if db.scalar(conn, "SELECT lead_id FROM projects WHERE id = ?", (project_id,)) == person_id:
+            conn.execute("UPDATE projects SET lead_id = (SELECT person_id FROM project_supervisors WHERE project_id = ? "
+                         "ORDER BY added_at LIMIT 1) WHERE id = ?", (project_id, project_id))
+        logbook.add(conn, "status", t("log_supervisor_removed", "pl", name=name), project_id=project_id,
+                    actor_id=actor.get("id"), actor_label=actor.get("full_name"))
 
 
 def default_project_id(conn: sqlite3.Connection) -> int | None:
@@ -44,7 +95,7 @@ def default_project_id(conn: sqlite3.Connection) -> int | None:
 
 
 def create_project(conn: sqlite3.Connection, data: dict, actor: dict) -> int:
-    require_staff(actor, actor_lang(actor))
+    require_supervisor(actor, actor_lang(actor))
     name = (data.get("name") or "").strip()
     if not name:
         raise ServiceError(t("err_name_required", actor_lang(actor)))
@@ -56,13 +107,18 @@ def create_project(conn: sqlite3.Connection, data: dict, actor: dict) -> int:
             "starts_at": data.get("starts_at") or db.ts(), "ends_at": data.get("ends_at") or None,
             "lead_id": int(data["lead_id"]) if data.get("lead_id") else actor.get("id"),
         })
+        lead = int(data["lead_id"]) if data.get("lead_id") else actor.get("id")
+        for sid in [lead, *[int(x) for x in data.get("supervisor_ids") or []]]:
+            if sid:
+                conn.execute("INSERT OR IGNORE INTO project_supervisors (project_id, person_id, added_at) "
+                             "VALUES (?, ?, ?)", (pid, sid, db.ts()))
         logbook.add(conn, "status", t("log_project_created", "pl", name=name), project_id=pid,
                     actor_id=actor.get("id"), actor_label=actor.get("full_name"))
     return pid
 
 
 def set_project_status(conn: sqlite3.Connection, project_id: int, status: str, actor: dict) -> None:
-    require_staff(actor, actor_lang(actor))
+    require_supervisor(actor, actor_lang(actor))
     if status not in ("planned", "active", "closed"):
         raise ServiceError("bad status")
     with db.tx(conn):
@@ -82,7 +138,7 @@ def add_status_update(conn: sqlite3.Connection, project_id: int, text: str, acto
     log_id = logbook.add(conn, "status", text, project_id=project_id, actor_id=actor.get("id"),
                          actor_label=actor.get("full_name"), data={"level": level})
     if level != "info":
-        notify.send_text(conn, set(notify.staff_ids(conn)) - {actor.get("id")},
+        notify.send_text(conn, set(notify.supervisor_ids(conn, project_id)) - {actor.get("id")},
                          t("n_status_update", "pl"), text, level=level, link=f"/projects/{project_id}", log_id=log_id)
     return log_id
 
@@ -143,7 +199,7 @@ def task(conn: sqlite3.Connection, task_id: int) -> dict | None:
 
 def create_task(conn: sqlite3.Connection, data: dict, actor: dict) -> int:
     lang = actor_lang(actor)
-    if not is_staff(actor):
+    if not is_supervisor(actor):
         # volunteers may report a need; it starts unassigned with severity capped at 3
         data = {**data, "severity": min(int(data.get("severity") or 3), 3), "assignee_id": None}
     title = (data.get("title") or "").strip()
@@ -190,7 +246,7 @@ def candidates_for_task(conn: sqlite3.Connection, task_id: int, limit: int = 8) 
         raise ServiceError("task not found")
     site_team = db.scalar(conn, "SELECT team_id FROM sites WHERE id = ?", (x["site_id"],)) if x["site_id"] else None
     out = []
-    for p in db.rows(conn, "SELECT * FROM people WHERE active = 1 AND role IN ('volunteer','staff')"):
+    for p in db.rows(conn, "SELECT * FROM people WHERE active = 1 AND role = 'volunteer'"):
         v = check_task_assignee(conn, x, p["id"])
         f = fatigue(conn, p["id"])
         open_tasks = db.scalar(conn, "SELECT COUNT(*) FROM tasks WHERE assignee_id = ? AND status IN "
@@ -209,7 +265,7 @@ def candidates_for_task(conn: sqlite3.Connection, task_id: int, limit: int = 8) 
 
 def assign_task(conn: sqlite3.Connection, task_id: int, person_id: int, actor: dict, note: str = "",
                 force: bool = False) -> int:
-    require_staff(actor, actor_lang(actor))
+    require_supervisor(actor, actor_lang(actor))
     lang = actor_lang(actor)
     x = task(conn, task_id)
     if not x:
@@ -244,7 +300,7 @@ def set_task_status(conn: sqlite3.Connection, task_id: int, status: str, actor: 
     x = task(conn, task_id)
     if not x:
         raise ServiceError("task not found")
-    if not is_staff(actor) and x["assignee_id"] != actor.get("id"):
+    if not is_supervisor(actor) and x["assignee_id"] != actor.get("id"):
         raise ServiceError(t("err_forbidden", lang))
     with db.tx(conn):
         values: dict[str, Any] = {"status": status, "updated_at": db.ts()}
@@ -291,7 +347,7 @@ def activate_shelter(conn: sqlite3.Connection, project_id: int, shelter_id: str 
                      lon: float | None = None, power: str = "grid") -> int:
     """Attach a PSP refuge point (or an ad-hoc place) to a project as an operating site.
     PSP data has no capacity, so the manager states it here."""
-    require_staff(actor, actor_lang(actor))
+    require_supervisor(actor, actor_lang(actor))
     lang = actor_lang(actor)
     capacity = int(capacity)
     if capacity <= 0:
@@ -321,7 +377,7 @@ def activate_shelter(conn: sqlite3.Connection, project_id: int, shelter_id: str 
         if team_id:
             conn.execute("INSERT OR IGNORE INTO project_teams(project_id, team_id) VALUES (?, ?)",
                          (project_id, team_id))
-    recipients = set(notify.staff_ids(conn))
+    recipients = set(notify.supervisor_ids(conn, project_id))
     if manager_id:
         recipients.add(manager_id)
     if team_id:
@@ -332,7 +388,7 @@ def activate_shelter(conn: sqlite3.Connection, project_id: int, shelter_id: str 
 
 
 def update_site(conn: sqlite3.Connection, site_id: int, data: dict, actor: dict) -> None:
-    require_staff(actor, actor_lang(actor))
+    require_supervisor(actor, actor_lang(actor))
     allowed = {"name", "capacity", "team_id", "manager_id", "power", "heating", "status"}
     values = {k: v for k, v in data.items() if k in allowed}
     if "capacity" in values and int(values["capacity"]) <= 0:
@@ -371,7 +427,7 @@ def record_occupancy(conn: sqlite3.Connection, site_id: int, occupancy: int, act
         db.insert(conn, "occupancy_reports", {"site_id": site_id, "occupancy": occupancy, "vulnerable": vulnerable,
                                               "reporter_id": actor.get("id"), "note": note or None, "log_id": log_id})
     if occupancy >= 0.9 * s["capacity"]:
-        notify.send(conn, set(notify.staff_ids(conn)) | ({s["manager_id"]} if s["manager_id"] else set()),
+        notify.send(conn, set(notify.supervisor_ids(conn, s.get("project_id"))) | ({s["manager_id"]} if s["manager_id"] else set()),
                     "n_site_near_full", level="warning", link="/map", log_id=log_id, name=s["name"],
                     occ=occupancy, cap=s["capacity"])
     return log_id

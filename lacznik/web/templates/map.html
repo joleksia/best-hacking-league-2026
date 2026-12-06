@@ -24,7 +24,7 @@
   </div>
 </div>
 <template id="tpl-attach">
-  {% if is_staff %}
+  {% if is_supervisor %}
   <form method="post" action="/sites" class="stack" style="margin-top:.6rem">
     <input type="hidden" name="shelter_id" value="">
     <h3 style="margin:0">{{ _('attach_to_project') }}</h3>
@@ -53,7 +53,7 @@
     <input name="note" placeholder="{{ _('note') }}">
     <button class="btn">{{ _('save') }}</button>
   </form>
-  {% if is_staff %}
+  {% if is_supervisor %}
   <form method="post" action="/logistics/reserve" class="stack res" style="margin-top:.8rem">
     <h3 style="margin:0">{{ _('assign_stock') }}</h3>
     <input type="hidden" name="site_id" value="">

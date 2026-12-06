@@ -15,7 +15,7 @@
       {% endfor %}
     </table>
   </div>
-  {% if is_staff %}
+  {% if is_supervisor %}
   <form method="post" action="/trainings" class="card">
     <h2>{{ _('new_training') }}</h2>
     <label>{{ _('title') }}</label><input name="title" required placeholder="{{ _('training_example') }}">

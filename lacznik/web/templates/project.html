@@ -6,9 +6,19 @@
   <div><h1 style="margin-bottom:.1rem">{{ p.name }}</h1>
     <div class="muted">{{ _('kind_' ~ p.kind) }} · {{ p.area or '—' }} · {{ _('lead') }}: {{ p.lead_name or '—' }} · {{ p.starts_at|lt('%d.%m %H:%M') }} – {{ p.ends_at|lt('%d.%m %H:%M') if p.ends_at else _('r_ongoing') }} <span class="badge b-{{ 'green' if p.status == 'active' else p.status }}">{{ _('prs_' ~ p.status) }}</span></div>
     {% if p.description %}<p style="max-width:900px">{{ p.description }}</p>{% endif %}
+    <div class="row" style="flex-wrap:wrap;gap:.35rem;align-items:center"><b>{{ _('supervisors') }}:</b>
+      {% for s in p.supervisors %}<span class="badge blue">{{ s.full_name }}{% if is_supervisor and p.supervisors|length > 1 %}
+        <form method="post" action="/projects/{{ p.id }}/supervisors/{{ s.id }}/remove" class="inline"><button class="linkbtn" title="{{ _('remove') }}">×</button></form>{% endif %}</span>
+      {% else %}<span class="muted">—</span>{% endfor %}
+      {% if is_supervisor %}
+      <form method="post" action="/projects/{{ p.id }}/supervisors" class="inline row" style="gap:.3rem">
+        <select name="person_id" style="min-height:2rem;padding:.15rem .4rem;width:auto;max-width:13rem">{% for s in all_supervisors if s.id not in p.supervisors|map(attribute='id')|list %}<option value="{{ s.id }}">{{ s.full_name }}</option>{% endfor %}</select>
+        <button class="btn sm sec">+ {{ _('add_supervisor') }}</button></form>
+      {% endif %}
+    </div>
   </div>
   <div class="btns">
-    {% if is_staff %}<a class="btn sec" href="/projects/{{ p.id }}/shifts">🗓 {{ _('shifts') }}</a>{% endif %}
+    {% if is_supervisor %}<a class="btn sec" href="/projects/{{ p.id }}/shifts">🗓 {{ _('shifts') }}</a>{% endif %}
     <a class="btn" href="/projects/{{ p.id }}/report.pdf">⬇ {{ _('report_pdf') }}</a>
     <a class="btn sec" href="/projects/{{ p.id }}/report.zip">⬇ CSV (ZIP)</a>
   </div>
@@ -50,7 +60,7 @@
     <tr><td>{{ x.id }}</td><td><b>{{ x.title }}</b>{% if x.vulnerable %} <span class="badge amber">{{ _('kpi_vulnerable') }}</span>{% endif %}<br><small>{{ x.site_name or '' }}{% if x.language %} · {{ x.language|upper }}{% endif %}{% if x.description %} · {{ x.description[:120] }}{% endif %}</small></td>
       <td class="num score">{{ x.priority }}</td><td>{{ m.status_badge(x.status, _) }}</td><td>{{ x.assignee_name or '—' }}</td><td class="hide-sm">{{ x.skill_name or '—' }}</td>
       <td style="min-width:15rem">
-        {% if is_staff and x.id in cands %}
+        {% if is_supervisor and x.id in cands %}
         <form method="post" action="/tasks/{{ x.id }}/assign" class="row" style="flex-wrap:nowrap">
           <select name="person_id" style="min-width:9rem">{% for c in cands[x.id] %}<option value="{{ c.person_id }}">{{ '✓' if c.eligible else '✗' }} {{ c.name }} · {{ c.score }}{% if c.violations %} ({{ c.violations|join(', ') }}){% endif %}</option>{% endfor %}</select>
           <button class="btn sm">{{ _('assign') }}</button>
@@ -59,7 +69,7 @@
         {% if x.status not in ['done', 'cancelled'] %}
         <div class="btns" style="margin-top:.25rem">
           <form method="post" action="/tasks/{{ x.id }}/status" class="inline"><input type="hidden" name="status" value="done"><button class="btn ok sm">{{ _('done') }}</button></form>
-          {% if is_staff %}<form method="post" action="/tasks/{{ x.id }}/status" class="inline"><input type="hidden" name="status" value="cancelled"><button class="btn sec sm">{{ _('cancel') }}</button></form>{% endif %}
+          {% if is_supervisor %}<form method="post" action="/tasks/{{ x.id }}/status" class="inline"><input type="hidden" name="status" value="cancelled"><button class="btn sec sm">{{ _('cancel') }}</button></form>{% endif %}
         </div>{% endif %}
       </td></tr>
     {% endfor %}

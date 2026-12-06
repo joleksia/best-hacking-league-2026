@@ -9,7 +9,7 @@
   </div>
   <div class="btns">
     <form method="post" action="/settings/offline" class="inline">
-      {% if ai.forced %}
+      {% if ai.cloud_off or ai.forced %}
       <input type="hidden" name="on" value="0"><button class="btn ok">📶 {{ _('restore_cloud') }}</button>
       {% else %}
       <input type="hidden" name="on" value="1"><button class="btn warn">✂ {{ _('simulate_outage') }}</button>

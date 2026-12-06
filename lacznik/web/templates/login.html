@@ -8,7 +8,7 @@
     <form method="post" action="/login" id="loginform">
       <label>{{ _('who_are_you') }}</label>
       <select name="person_id" id="person" required>
-        {% for role in ['admin', 'staff', 'volunteer'] %}
+        {% for role in ['supervisor', 'volunteer'] %}
         <optgroup label="{{ _('role_' ~ role) }}">
           {% for p in people if p.role == role %}<option value="{{ p.id }}">{{ p.full_name }}{% if p.team %} · {{ p.team }}{% endif %}</option>{% endfor %}
         </optgroup>

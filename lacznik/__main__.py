@@ -84,6 +84,16 @@ def cmd_acp(_: argparse.Namespace) -> None:
     main()
 
 
+def cmd_mcp(_: argparse.Namespace) -> None:
+    """MCP server on stdio: the same actions for any MCP client (logs go to stderr, never stdout)."""
+    import logging
+
+    logging.basicConfig(stream=sys.stderr, level=logging.WARNING)
+    from .mcp_server import serve
+
+    serve()
+
+
 def cmd_install_acp(args: argparse.Namespace) -> None:
     target = Path(args.path).expanduser() if args.path else Path.home() / ".jetbrains" / "acp.json"
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -141,6 +151,11 @@ def cmd_tamper(args: argparse.Namespace) -> None:
     print("Run `python -m lacznik reset` to restore the demo.")
 
 
+def cmd_tools_doc(_: argparse.Namespace) -> None:
+    from .ai import tools_doc
+    print(f"written {tools_doc.write()}")
+
+
 def main(argv: list[str] | None = None) -> None:
     if sys.platform == "win32":
         os.environ.setdefault("PYTHONIOENCODING", "utf-8")
@@ -158,6 +173,7 @@ def main(argv: list[str] | None = None) -> None:
     sp.add_argument("--port", type=int)
     sp.set_defaults(fn=cmd_serve)
     sub.add_parser("acp").set_defaults(fn=cmd_acp)
+    sub.add_parser("mcp").set_defaults(fn=cmd_mcp)
     ia = sub.add_parser("install-acp")
     ia.add_argument("--path", help="acp.json location (default ~/.jetbrains/acp.json)")
     ia.set_defaults(fn=cmd_install_acp)
@@ -168,6 +184,7 @@ def main(argv: list[str] | None = None) -> None:
     sh.set_defaults(fn=cmd_shelters)
     sub.add_parser("backup").set_defaults(fn=cmd_backup)
     sub.add_parser("verify").set_defaults(fn=cmd_verify)
+    sub.add_parser("tools-doc").set_defaults(fn=cmd_tools_doc)
     tp = sub.add_parser("tamper")
     tp.add_argument("id", type=int)
     tp.set_defaults(fn=cmd_tamper)

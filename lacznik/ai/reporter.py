@@ -71,7 +71,7 @@ def check_numbers(sentence: str, cited_texts: list[str]) -> list[str]:
 
 
 def _verify(sentences: list[dict], by_id: dict[int, dict]) -> str | None:
-    for role in ("verifier_1", "verifier_2"):
+    for role in ("verifier_1",):
         if not llm.available(role):
             continue
         payload = [{"n": i + 1, "sentence": s["text"],

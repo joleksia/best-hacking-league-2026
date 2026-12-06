@@ -35,9 +35,15 @@ def send_text(conn: sqlite3.Connection, person_ids: Iterable[int], title: str, b
     return ids
 
 
-def staff_ids(conn: sqlite3.Connection, project_id: int | None = None) -> list[int]:
-    """Admins and staff (the people who must hear about alerts)."""
-    return [r["id"] for r in db.rows(conn, "SELECT id FROM people WHERE active = 1 AND role IN ('admin','staff')")]
+def supervisor_ids(conn: sqlite3.Connection, project_id: int | None = None) -> list[int]:
+    """Who must hear about alerts: the project's supervisors, or every supervisor if the project has none."""
+    if project_id:
+        ids = [r["person_id"] for r in db.rows(conn, """SELECT ps.person_id FROM project_supervisors ps
+                                                        JOIN people p ON p.id = ps.person_id
+                                                        WHERE ps.project_id = ? AND p.active = 1""", (project_id,))]
+        if ids:
+            return ids
+    return [r["id"] for r in db.rows(conn, "SELECT id FROM people WHERE active = 1 AND role = 'supervisor'")]
 
 
 def unread(conn: sqlite3.Connection, person_id: int, limit: int = 30) -> list[dict]:

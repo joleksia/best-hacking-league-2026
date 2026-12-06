@@ -331,6 +331,7 @@ data/*.db-wal
 data/*.db-shm
 data/backups/
 data/reports/
+data/voice/
 data/shelters/punkty_schronienia.csv
 .pytest_cache/
 

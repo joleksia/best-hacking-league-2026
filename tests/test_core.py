@@ -145,3 +145,34 @@ def test_task_priority_formula(conn):
     wait = (db.utcnow() - db.parse_ts(x["created_at"])).total_seconds() / 60
     expected = 4 * 5 + 2 + min(5, wait / 15) + math.log2(119)
     assert x["priority"] == pytest.approx(expected, abs=0.15)
+
+
+def test_env_example_is_a_clean_template():
+    """The shared .env template: every line parses to a clean value, no key twice, the agreed models, and
+    every setting the code reads is documented in it."""
+    import re
+    from pathlib import Path
+
+    from lacznik import config
+    root = Path(__file__).resolve().parents[1]
+    path = root / ".env.example"
+    pairs = config.parse_dotenv(path)
+    keys = [k for k, _ in pairs]
+    assert len(keys) == len(set(keys)), [k for k in keys if keys.count(k) > 1]
+    values = dict(pairs)
+    assert all("#" not in v for v in values.values()), values
+    assert values["ZAI_API_KEY"] == "" and values["OPENROUTER_API_KEY"] == ""
+    assert values["LLM_PLANNER"] == "zai:glm-5.2" and values["LLM_REPORTER"] == "zai:glm-5.2"
+    assert values["LLM_VERIFIER_1"] == "openrouter:qwen/qwen3.8-27b"
+    assert values["STT_CLOUD"] == "openrouter:google/gemini-3.1-flash-lite" and values["STT_LOCAL"] == "auto"
+    assert "LLM_VERIFIER_2" not in values and "LACZNIK_MAX_AGENT_STEPS" not in values
+    text = path.read_text(encoding="utf-8")
+    used: set[str] = set()
+    for p in (root / "lacznik").rglob("*.py"):
+        used |= set(re.findall(r"""\b(?:env|env_int|env_float|_env|os\.environ\.get)\(\s*["']((?:LACZNIK|LLM|STT|OLLAMA|ZAI|OPENROUTER|CUSTOM|LMSTUDIO|LLAMACPP)_[A-Z0-9_]+)["']""",
+                               p.read_text(encoding="utf-8")))
+    used |= {"OLLAMA_BASE_URL", "OLLAMA_API_KEY", "ZAI_BASE_URL", "OPENROUTER_BASE_URL", "LMSTUDIO_BASE_URL",
+             "LLAMACPP_BASE_URL", "CUSTOM_BASE_URL", "CUSTOM_API_KEY", "LLM_OFFLINE_MODEL", "LLM_OFFLINE_VERIFIER",
+             "LLM_VERIFIER_1", "LLM_REPORTER"}
+    undocumented = sorted(k for k in used if k not in text)
+    assert not undocumented, undocumented

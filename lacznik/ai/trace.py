@@ -43,7 +43,7 @@ def _clip(value: Any) -> Any:
 
 class Trace:
     def __init__(self, conn: sqlite3.Connection, run_id: str, *, source: str, actor: dict | None,
-                 project_id: int | None, request: str) -> None:
+                 project_id: int | None, request: str, session_id: str | None = None) -> None:
         self.conn = conn
         self.run_id = run_id
         self.seq = 0
@@ -52,7 +52,7 @@ class Trace:
         with db.tx(conn):
             db.insert(conn, "ai_runs", {"run_id": run_id, "ts": db.ts(), "source": source,
                                         "actor_id": actor.get("id"), "actor_label": actor.get("full_name"),
-                                        "project_id": project_id, "request": request[:8000]})
+                                        "project_id": project_id, "request": request[:8000], "session_id": session_id})
 
     def step(self, kind: str, content: dict, *, agent: str | None = None, tool: str | None = None,
              proposal_id: int | None = None, model: str | None = None) -> None:
