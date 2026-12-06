@@ -9,6 +9,12 @@
     <h1 style="margin-bottom:.1rem">{{ p.name }} <span class="badge b-{{ 'green' if p.status == 'active' else 'closed' }}">{{ _('st_' ~ p.status) }}</span></h1>
     <div class="muted" style="font-size:.88rem">{{ _('type_' ~ p.type) }} · {{ p.location or '—' }} · {{ _('started') }} {{ p.started_at|lt }} · {{ _('lead') }}: {{ p.lead_name or '—' }}</div>
   </div>
+  {% if is_supervisor %}
+  <div class="btns">
+    <a class="btn sec" href="/projects/{{ p.id }}/report.pdf" title="{{ _('report_hint') }}">⤓ {{ _('report_pdf') }}</a>
+    <a class="btn sec" href="/projects/{{ p.id }}/report.zip">⤓ {{ _('report_csv') }}</a>
+  </div>
+  {% endif %}
   {% if is_supervisor and p.status != 'closed' %}
   <div class="btns">
     {% if preset_hint %}<form method="post" action="/settings/tree" class="inline"><input type="hidden" name="preset" value="{{ preset_hint }}"><button class="btn sec" title="{{ _('preset_hint') }}">⚙ {{ _('apply_preset') }}: {{ _('type_' ~ preset_hint) }}</button></form>{% endif %}

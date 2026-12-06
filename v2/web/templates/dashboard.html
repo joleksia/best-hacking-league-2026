@@ -81,17 +81,46 @@
   const map = L.map('dmap', { scrollWheelZoom: false });
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(map);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // offline background: voivodeship outlines drawn under everything (OSM tiles need the Internet)
+  fetch('/api/poland.geojson').then(r => r.json()).then(g => L.geoJSON(g, { interactive: false,
+    style: { color: '#7d8aa3', weight: 1, fill: true, fillColor: '#eef1f6', fillOpacity: .35 } }).addTo(map).bringToBack())
+    .catch(() => {});
   const color = { incident: '#c62828', shelter: '#1f5fbf', warehouse: '#e8a317' };
   const marks = pts.map(p => L.circleMarker([p.lat, p.lon], { radius: p.kind === 'incident' ? 11 : 8, weight: 2, color: '#fff',
       fillColor: color[p.kind] || '#6b7a90', fillOpacity: .95 })
     .bindPopup('<b>' + esc(p.name) + '</b><br>' + esc(p.sub) + (p.kind === 'incident' ? '<br><a href="/projects/' + p.id + '">→</a>' : ''))
     .addTo(map));
   map.fitBounds(L.featureGroup(marks).getBounds().pad(0.3), { maxZoom: 13 });
-  const psp = L.layerGroup();
-  psp.on('add', () => { if (psp.getLayers().length) return;
-    fetch('/api/shelters').then(r => r.json()).then(list => list.forEach(s => L.circleMarker([s.lat, s.lon],
-      { radius: 5, weight: 1, color: '#fff', fillColor: s.availability === 'Całodobowa' ? '#1e7d3a' : '#6b7a90', fillOpacity: .9 })
-      .bindPopup('<b>PSP</b> ' + esc(s.address) + '<br>' + esc(s.availability)).addTo(psp))); });
+  // PSP refuge points, all of Poland (87,806): clusters when zoomed out, points (canvas) when zoomed in
+  const psp = L.layerGroup(), canvas = L.canvas({ padding: 0.3 });
+  const T24 = {{ _('psp_24h')|tojson }}, TPTS = {{ _('psp_points')|tojson }};
+  let seq = 0, on = false;
+  function loadPsp() {
+    if (!on) return;
+    const b = map.getBounds().pad(0.2), z = map.getZoom(), my = ++seq;
+    const q = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(v => v.toFixed(4)).join(',');
+    fetch('/api/shelters?bbox=' + q + '&zoom=' + z).then(r => r.json()).then(d => {
+      if (my !== seq || !on) return;                       // a newer view already asked
+      psp.clearLayers();
+      if (d.mode === 'points') {
+        d.points.forEach(s => L.circleMarker([s.lat, s.lon], { renderer: canvas, radius: 5, weight: 1, color: '#fff',
+            fillColor: s.availability === 'Całodobowa' ? '#1e7d3a' : '#6b7a90', fillOpacity: .9 })
+          .bindPopup('<b>PSP</b> ' + esc(s.address) + '<br>' + esc(s.availability)).addTo(psp));
+      } else {
+        d.clusters.forEach(c => {
+          const size = Math.round(22 + 7 * Math.log10(c.n));
+          L.marker([c.lat, c.lon], { icon: L.divIcon({ className: 'psp-cl', iconSize: [size, size],
+              html: '<span>' + (c.n >= 1000 ? (c.n / 1000).toFixed(c.n >= 10000 ? 0 : 1) + 'k' : c.n) + '</span>' }) })
+            .bindTooltip(c.n + ' ' + TPTS + ' · ' + c.n24 + ' ' + T24)
+            .on('click', () => map.setView([c.lat, c.lon], Math.min(map.getZoom() + 3, 14)))
+            .addTo(psp);
+        });
+      }
+    }).catch(() => { /* offline or server busy: keep the last view */ });
+  }
+  psp.on('add', () => { on = true; loadPsp(); });
+  psp.on('remove', () => { on = false; psp.clearLayers(); });
+  map.on('moveend', loadPsp);
   L.control.layers(null, { {{ _('psp_layer')|tojson }}: psp }, { collapsed: false }).addTo(map);
 })();
 </script>

@@ -7,42 +7,34 @@ source of truth, and the code and tests follow it.
 
 ## Run it
 
-With Docker (the portal and the autopilot in one container):
+From the repository root (Python 3.11 or newer):
 
 ```bash
-docker compose -f v2/compose.yml up -d
+make install                 # fresh .venv + dependencies
+cp .env.example .env         # then add ZAI_API_KEY / OPENROUTER_API_KEY
+make doctor                  # which models and speech engines answer
+make                         # portal + autopilot → http://localhost:8090
 ```
 
-Open http://localhost:8090. The first start loads demo data (a flood in Nysa, 15 people). Every demo PIN is `1234`.
-Set `LACZNIK_V2_SEED=0` to start with an empty database. API keys come from the repository's `.env`, the same file
-v1 uses.
+The first start loads demo data (a flood in Nysa, 15 people). Every demo PIN is `1234`. `make reset` reloads the
+demo relative to now; `LACZNIK_V2_SEED=0` starts with an empty database. With `LACZNIK_HOST=0.0.0.0` (the default
+in `.env.example`) phones on the same Wi-Fi open the LAN address that `make` prints.
 
-To add local speech recognition (whisper.cpp; the first start downloads the multilingual "small" model, about
-470 MB):
+Every entry point reads the repository's `.env` itself (`v2/config.py`); a variable already set in the shell wins.
+Without make: `python -m v2 serve | seed | reset | doctor | verify | mcp | acp | install-acp`.
 
-```bash
-docker compose -f v2/compose.yml --profile speech up -d
-```
-
-Without Docker (Python 3.11 or newer, from the repository root):
-
-```bash
-pip install -r v2/requirements.txt
-python -m v2.seed
-python -m v2.web
-```
-
-The portal then runs at http://127.0.0.1:8090.
+Local speech recognition: run a whisper.cpp server (multilingual "small" model) and point `STT_WHISPERCPP_URL` at
+it, e.g. `http://127.0.0.1:2022`.
 
 ## Test it
 
 ```bash
-python -m pytest -q v2/tests
+make test
 ```
 
-The 115 tests need no network and no model: a stand-in model and a stand-in whisper.cpp server are used. They
-cover every branch of the tree, the autopilot, the portal pages in all three languages, the model layer, speech
-and MCP.
+The tests need no network and no model: a stand-in model, a stand-in whisper.cpp server and a stand-in ACP client
+are used. They cover every branch of the tree, the autopilot, the portal pages in all three languages, the model
+layer, speech, MCP and the ACP agent over stdio.
 
 ## How it works
 
@@ -111,12 +103,16 @@ Every threshold is editable on **Settings → Decision tree**, and so are the fa
 | `ai/llm.py` | one OpenAI-compatible client, with a failover chain per role: cloud, then local (Ollama), then forms |
 | `ai/router.py`, `ai/planner.py` | the model's whole job; the prompts are in `ai/prompts/` (Polish and English) |
 | `ai/speech.py` | speech to text: cloud, then whisper.cpp, then a voice note |
-| `web/` | FastAPI + Jinja2 portal in Polish, English and Ukrainian; one write handler, `POST /do/<tool>` |
+| `web/` | FastAPI + Jinja2 portal in Polish, English and Ukrainian; one write handler, `POST /do/<tool>`; the ✦ floating assistant on every page |
+| `reports.py` | project report: PDF + CSV zip; the model writes the summary, code keeps only sentences that cite real log entries (no model: code writes it) |
 | `mcp_server.py` | the same tools for MCP clients |
+| `acp_agent.py` | the ACP agent for JetBrains Air (stdio); setup in [docs/IDE.md](docs/IDE.md) |
+| `config.py`, `__main__.py` | `.env` loading for every entry point; the `python -m v2` command line |
 | `seed.py` | demo data |
-| `shelters_warsaw.csv` | 302 PSP refuge points in Warsaw (CC BY 4.0), loaded into an empty database; a layer on the dashboard map |
+| `shelters_poland.csv.gz` | 87,806 PSP refuge points, all of Poland (CC BY 4.0), loaded once; a clustered layer on the dashboard map and the nearest 24 h points per project in the assistant's facts ([docs/DATASETS.md](docs/DATASETS.md)) |
+| `shelters_warsaw.csv`, `assets/` | the 302-point Warsaw subset (fallback, tests); voivodeship outlines (offline map background); DejaVu fonts |
 
-## Models and keys (`.env`, same names as v1)
+## Models and keys (`.env`; see `.env.example`)
 
 | Variable | Role |
 |---|---|
@@ -135,8 +131,9 @@ Settings → "Simulate cloud outage" skips every cloud model and cloud speech, t
 Add this to an MCP client's configuration, for example Claude Desktop:
 
 ```json
-{"mcpServers": {"lacznik": {"command": "python", "args": ["-m", "v2.mcp_server"],
-  "cwd": "/path/to/best-hacking-league-2026", "env": {"LACZNIK_MCP_USER": "Ewa Zielińska"}}}}
+{"mcpServers": {"lacznik": {"command": "/path/to/best-hacking-league-2026/.venv/bin/python",
+  "args": ["-m", "v2", "mcp"], "cwd": "/path/to/best-hacking-league-2026",
+  "env": {"LACZNIK_MCP_USER": "Ewa Zielińska"}}}}
 ```
 
 The server offers `ask` (plain language), `state`, and every recipe and tool, with names instead of ids. A big
@@ -146,7 +143,9 @@ change answers with a warning until the call is repeated with `"force": true`.
 
 - **Kept:** the hash-chained log, the Polish/English/Ukrainian UI, people and organization, MCP, the cloud → local
   model failover, speech with a voice-note fallback.
-- **Dropped:** certificates, the ACP agent, Russian, and the in-process Python whisper engines (whisper.cpp is
+- **Kept:** the ACP agent for JetBrains Air (rewritten over the v2 router) and the floating assistant.
+- **Dropped:** certificates, Russian, and the in-process Python whisper engines (whisper.cpp is
   enough).
-- **Added:** the Warsaw PSP shelters map layer (Warsaw only for now).
-- **Postponed:** PDF reports and trainings.
+- **Added:** the PSP shelters map layer for all of Poland (87,806 points), clustered by viewport.
+- **Kept:** the project report: PDF + CSV with an AI summary in which every sentence cites log entries (`reports.py`).
+- **Postponed:** trainings.

@@ -40,7 +40,8 @@
     <a class="brand sn-brand-sm" href="/"><span class="dot"></span>Łącznik</a>
     <div class="top-right">
       {% if is_supervisor %}<a class="pill mode-{{ autonomy }}" href="/settings" title="{{ _('autonomy') }}">{{ _('mode_' ~ autonomy) }}</a>{% endif %}
-      <span class="pill {{ 'local' if cloud_off else 'cloud' }}" title="{{ _('ai_state') }}"><span class="led"></span>{{ _('ai_local') if cloud_off else _('ai_cloud') }}</span>
+      {% set ai_cls = {'cloud': 'cloud', 'local': 'local'}.get(ai_mode, 'rules') %}
+      {% if is_supervisor %}<a class="pill {{ ai_cls }}" href="/settings" title="{{ _('ai_state') }}"{% else %}<span class="pill {{ ai_cls }}" title="{{ _('ai_state') }}"{% endif %} data-ai="{{ ai_mode }}"><span class="led"></span>{{ _('ai_' ~ ai_mode) }}{% if is_supervisor %}</a>{% else %}</span>{% endif %}
       <form method="post" action="/lang" class="inline">
         <select name="lang" onchange="this.form.submit()" aria-label="language">
           {% for code, name in LANGS.items() %}<option value="{{ code }}" {{ 'selected' if code == lang }}>{{ code|upper }}</option>{% endfor %}
@@ -67,6 +68,23 @@ document.getElementById('sn-scrim').onclick=function(){o(false);};})();</script>
   var box = document.getElementById(b.dataset.mic), hint = b.parentElement.querySelector('.mic-hint');
   LVoice.attach(b, box, function (m, bad) { if (hint) { hint.textContent = m; hint.classList.toggle('bad', !!bad); } else b.title = m; });
 });</script>{% endif %}
+{% if user and not path.startswith('/assistant') %}
+<button type="button" class="qa-fab" id="qa-fab" aria-controls="qa" aria-expanded="false" title="{{ _('qa_open') }} (Ctrl+K)" aria-label="{{ _('qa_open') }}">✦</button>
+<div class="qa" id="qa" hidden role="dialog" aria-label="{{ _('nav_assistant') }}">
+  <div class="qa-log" id="qa-log" hidden aria-live="polite"></div>
+  <form class="qa-bar" id="qa-form">
+    <span class="qa-logo" aria-hidden="true">✦</span>
+    <textarea id="qa-input" rows="1" placeholder="{{ _('assistant_placeholder') }}" aria-label="{{ _('nav_assistant') }}"></textarea>
+    <a class="qa-full" href="/assistant">{{ _('qa_full') }}</a>
+    <button type="button" class="qa-mic" id="qa-mic" title="{{ _('voice_mic') }}" aria-label="{{ _('voice_mic') }}">🎤</button>
+    <button class="qa-send" id="qa-send" aria-label="{{ _('send') }}">➤</button>
+    <button type="button" class="qa-close" aria-label="{{ _('qa_close') }}">✕</button>
+  </form>
+  <div class="qa-hint">{{ _('qa_hint') }}</div>
+</div>
+<script>window.QA = {{ {'force': _('btn_force'), 'approvals': _('nav_approvals'), 'thinking': _('qa_thinking'), 'error': _('error'), 'old': _('qa_old_server')}|tojson }};</script>
+<script src="/static/quick_assistant.js"></script>
+{% endif %}
 {% block scripts %}{% endblock %}
 </body>
 </html>

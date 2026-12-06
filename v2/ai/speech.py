@@ -175,9 +175,9 @@ def transcribe(conn: sqlite3.Connection, audio: bytes, actor: dict, *, incident_
         raise STTError("empty recording")
     if len(audio) > MAX_BYTES:
         raise STTError("recording too long")
-    cloud_off = db.rule(conn, "cloud_off") == 1
+    from . import llm
     errors: list[str] = []
-    for tier, label, fn in engines(cloud_off):
+    for tier, label, fn in engines(cloud_off=not llm.online()):     # offline: straight to whisper.cpp
         t0 = time.time()
         try:
             text = fn(audio, lang or _env("STT_LANGUAGE") or None, fmt)
@@ -192,8 +192,9 @@ def transcribe(conn: sqlite3.Connection, audio: bytes, actor: dict, *, incident_
 
 
 def status(conn: sqlite3.Connection) -> list[dict]:
-    off = db.rule(conn, "cloud_off") == 1
-    return [{"tier": t, "engine": label} for t, label, _ in engines(off)] + [{"tier": "voice_note", "engine": "—"}]
+    from . import llm
+    return [{"tier": t, "engine": label} for t, label, _ in engines(cloud_off=not llm.online())] + \
+        [{"tier": "voice_note", "engine": "—"}]
 
 
 def voice_path(name: str) -> Path | None:
