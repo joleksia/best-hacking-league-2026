@@ -64,7 +64,7 @@ CREATE TABLE IF NOT EXISTS skills (
     description TEXT
 );
 
--- A skill held by a person. Only staff/admin can grant (directly, by training or by verified certificate).
+-- A skill held by a person. Only a supervisor can grant (directly, by training or by verified certificate).
 CREATE TABLE IF NOT EXISTS person_skills (
     id          INTEGER PRIMARY KEY,
     person_id   INTEGER NOT NULL REFERENCES people(id),

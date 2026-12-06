@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Łącznik{% endblock %} · Łącznik</title>
+<link rel="stylesheet" href="/static/app.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%23e8a317'/></svg>">
+{% block head %}{% endblock %}
+</head>
+<body>
+{% import "macros.html" as m %}
+{% if user %}
+{% macro item(href, icon, label, on, badge=0, sub=False) %}<a href="{{ href }}" class="sn-item{{ ' sn-sub' if sub }}{{ ' on' if on }}" title="{{ label }}">{{ m.ic(icon) }}<span class="sn-label">{{ label }}</span>{% if badge %}<span class="sn-badge">{{ badge }}</span>{% endif %}</a>{% endmacro %}
+<aside class="sn" id="sn" aria-label="{{ _('nav_menu') }}">
+  <a class="sn-brand" href="/"><span class="dot"></span><span class="sn-label">Łącznik</span></a>
+  <nav class="sn-nav">
+    {% if is_supervisor %}{{ item('/', 'dash', _('nav_dashboard'), path == '/') }}{% endif %}
+    {{ item('/me', 'me', _('nav_me'), path == '/me') }}
+    {{ item('/assistant', 'ai', _('nav_assistant'), path.startswith('/assistant')) }}
+    <div class="sn-group"><span class="sn-label">{{ _('nav_group_ops') }}</span></div>
+    {{ item('/projects', 'proj', _('nav_projects'), path.startswith('/projects')) }}
+    {{ item('/supplies', 'box', _('nav_supplies'), path.startswith('/supplies')) }}
+    {% if is_supervisor %}
+    <div class="sn-group"><span class="sn-label">{{ _('nav_org') }}</span></div>
+    {{ item('/people', 'people', _('nav_people'), path.startswith('/people')) }}
+    <div class="sn-group"><span class="sn-label">{{ _('nav_group_control') }}</span></div>
+    {{ item('/approvals', 'check', _('nav_approvals'), path.startswith('/approvals'), pending_count) }}
+    {{ item('/settings', 'gear', _('nav_settings'), path == '/settings') }}
+    {{ item('/settings/tree', 'tree', _('nav_tree'), path.startswith('/settings/tree'), sub=True) }}
+    {{ item('/log', 'log', _('nav_log'), path.startswith('/log'), sub=True) }}
+    {% endif %}
+  </nav>
+  <button class="sn-collapse" id="sn-collapse" type="button" title="{{ _('nav_collapse') }}" aria-label="{{ _('nav_collapse') }}">{{ m.ic('chev') }}</button>
+</aside>
+<div class="sn-scrim" id="sn-scrim"></div>
+<header class="top">
+  <div class="top-inner">
+    <button class="sn-burger" id="sn-burger" type="button" aria-controls="sn" aria-label="{{ _('nav_menu') }}">{{ m.ic('menu') }}</button>
+    <a class="brand sn-brand-sm" href="/"><span class="dot"></span>Łącznik</a>
+    <div class="top-right">
+      {% if is_supervisor %}<a class="pill mode-{{ autonomy }}" href="/settings" title="{{ _('autonomy') }}">{{ _('mode_' ~ autonomy) }}</a>{% endif %}
+      <span class="pill {{ 'local' if cloud_off else 'cloud' }}" title="{{ _('ai_state') }}"><span class="led"></span>{{ _('ai_local') if cloud_off else _('ai_cloud') }}</span>
+      <form method="post" action="/lang" class="inline">
+        <select name="lang" onchange="this.form.submit()" aria-label="language">
+          {% for code, name in LANGS.items() %}<option value="{{ code }}" {{ 'selected' if code == lang }}>{{ code|upper }}</option>{% endfor %}
+        </select>
+      </form>
+      <span class="who hide-sm">{{ user.name }} · {{ _('role_' ~ user.role) }}</span>
+      <a href="/logout" class="logout" title="{{ _('logout') }}">⏻</a>
+    </div>
+  </div>
+</header>
+<script>(function(){var b=document.body,k='lz_sn';b.classList.add('has-sn');if(localStorage.getItem(k)==='1')b.classList.add('sn-mini');
+document.getElementById('sn-collapse').onclick=function(){b.classList.toggle('sn-mini');localStorage.setItem(k,b.classList.contains('sn-mini')?'1':'0');};
+var o=function(v){b.classList.toggle('sn-open',v);};document.getElementById('sn-burger').onclick=function(){o(!b.classList.contains('sn-open'));};
+document.getElementById('sn-scrim').onclick=function(){o(false);};})();</script>
+{% endif %}
+<main>
+  {% if flash %}<div class="flash {{ flash.kind }}">{% for l in flash.lines %}<div>{{ l }}</div>{% endfor %}</div>{% endif %}
+  {% block content %}{% endblock %}
+</main>
+{% if user %}<script>window.VOICE_T = {{ {'start': _('voice_start'), 'busy': _('voice_busy'), 'done': _('voice_done'),
+  'note': _('voice_note'), 'denied': _('voice_denied'), 'error': _('error')}|tojson }};</script>
+<script src="/static/voice.js"></script>
+<script>document.querySelectorAll('[data-mic]').forEach(function (b) {
+  var box = document.getElementById(b.dataset.mic), hint = b.parentElement.querySelector('.mic-hint');
+  LVoice.attach(b, box, function (m, bad) { if (hint) { hint.textContent = m; hint.classList.toggle('bad', !!bad); } else b.title = m; });
+});</script>{% endif %}
+{% block scripts %}{% endblock %}
+</body>
+</html>

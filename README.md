@@ -196,7 +196,7 @@ Full description in [docs/DATASETS.md](docs/DATASETS.md).
 ## Tests
 
 ```bash
-pytest          # 80 tests: services, fatigue rules, inventory, the pipeline with a scripted model (names,
+pytest          # 87 tests: services, fatigue rules, inventory, the pipeline with a scripted model (names,
                 # decision models, Hungarian, plan dependencies, memory, parser), guard, verifier, policy,
                 # reporter citation checks, PDF/CSV, web, speech fallback, ACP and MCP over stdio
 ```

@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}{{ p.name }}{% endblock %}
+{% set here = request.url.path %}
+{% macro hidden() %}<input type="hidden" name="next" value="{{ here }}">{% endmacro %}
+{% block content %}
+<div class="dash-head">
+  <div>
+    <h1 style="margin-bottom:.1rem">{{ p.name }} <span class="badge b-{{ 'green' if p.status == 'active' else 'closed' }}">{{ _('st_' ~ p.status) }}</span></h1>
+    <div class="muted" style="font-size:.88rem">{{ _('type_' ~ p.type) }} · {{ p.location or '—' }} · {{ _('started') }} {{ p.started_at|lt }} · {{ _('lead') }}: {{ p.lead_name or '—' }}</div>
+  </div>
+  {% if is_supervisor and p.status != 'closed' %}
+  <div class="btns">
+    {% if preset_hint %}<form method="post" action="/settings/tree" class="inline"><input type="hidden" name="preset" value="{{ preset_hint }}"><button class="btn sec" title="{{ _('preset_hint') }}">⚙ {{ _('apply_preset') }}: {{ _('type_' ~ preset_hint) }}</button></form>{% endif %}
+    <form method="post" action="/do/close_incident" class="inline">{{ hidden() }}<input type="hidden" name="incident_id" value="{{ p.id }}"><button class="btn warn">{{ _('close_project') }}</button></form>
+    <form method="post" action="/do/delete_incident" class="inline"><input type="hidden" name="incident_id" value="{{ p.id }}"><button class="btn danger">{{ _('delete') }}</button></form>
+  </div>
+  {% endif %}
+</div>
+
+<div class="grid g3 victims">
+  {% for s in ['injured', 'hospitalized', 'missing'] %}
+  <div class="card kpi{{ ' red' if s == 'missing' and p.victims.get(s) }}"><div class="v">{{ p.victims.get(s, 0) }}</div><div class="l">{{ _('v_' ~ s) }}</div></div>
+  {% endfor %}
+</div>
+{% if is_supervisor %}
+<details class="card flat" style="margin:.6rem 0 1rem"><summary>{{ _('victims_update') }}{% if victims %} · {{ victims|length }} {{ _('named')|lower }}{% endif %}</summary>
+  <form method="post" action="/do/update_victims" class="fields" style="margin-top:.6rem">{{ hidden() }}<input type="hidden" name="incident_id" value="{{ p.id }}">
+    <label>{{ _('status') }}<select name="status">{% for s in ['injured', 'hospitalized', 'missing', 'found', 'other'] %}<option value="{{ s }}">{{ _('v_' ~ s) }}</option>{% endfor %}</select></label>
+    <label>{{ _('count') }}<input name="count" type="number" min="1" value="1"></label>
+    <label>{{ _('name_optional') }}<input name="name"></label>
+    <label>{{ _('note') }}<input name="note"></label>
+    <div style="align-self:end"><button class="btn sm">{{ _('save') }}</button></div>
+  </form>
+  {% if victims %}<table style="margin-top:.5rem">{% for v in victims %}<tr><td>{{ v.name }}</td><td>{{ _('v_' ~ v.status) }}</td><td><small>{{ v.note or '' }}</small></td></tr>{% endfor %}</table>{% endif %}
+</details>
+{% endif %}
+
+<div class="card" style="margin-bottom:1rem">
+  <div class="card-head"><h2>{{ _('tasks') }}</h2><span class="muted">{{ p.open_tasks }} {{ _('open_tasks')|lower }}</span></div>
+  <div class="table-wrap"><table class="tasks">
+    <tr><th>{{ _('task') }}</th><th>{{ _('status') }}</th><th>{{ _('team') }}</th><th>{{ _('time_frame') }}</th>{% if is_supervisor %}<th></th>{% endif %}</tr>
+    {% for t in tasks %}
+    <tr class="{{ 'done' if t.status == 'done' }}">
+      <td><b>{{ t.title }}</b><br><small><span class="badge">{{ _('tt_' ~ t.type) }}</span> {{ t.skill or '' }}{% if t.place %} · {{ t.place }}{% endif %} · {{ t.team|length }}/{{ t.headcount }}</small></td>
+      <td><span class="badge b-{{ {'open': 'info', 'staffed': 'green', 'unattended': 'red', 'overdue': 'amber', 'done': 'closed'}[t.status] }}">{{ _('ts_' ~ t.status) }}</span>{% if t.check %}<br><a href="/approvals" class="small">{{ _('check_waiting') }}</a>{% endif %}</td>
+      <td>{% for a in t.team %}<div class="member">{% if is_supervisor %}<a href="/people/{{ a.person_id }}">{{ a.name }}</a>{% else %}{{ a.name }}{% endif %}{% if a.is_lead %} ★{% endif %} {{ m.meter(a.fatigue) }}
+        {% if is_supervisor %}<span class="acts">
+          <form method="post" action="/do/replace" class="inline">{{ hidden() }}<input type="hidden" name="person_out" value="{{ a.person_id }}"><input type="hidden" name="task_id" value="{{ t.id }}"><button class="linkbtn" title="{{ _('replace_hint') }}">⇄ {{ _('replace') }}</button></form>
+          <form method="post" action="/do/release" class="inline">{{ hidden() }}<input type="hidden" name="person_ids" value="{{ a.person_id }}"><button class="linkbtn">⏏ {{ _('release') }}</button></form></span>{% endif %}
+        </div>{% else %}<small class="muted">—</small>{% endfor %}</td>
+      <td><small>{% if t.expected_end %}{{ _('until') }} {{ t.expected_end|lt }}{% if t.extensions %} · +{{ t.extensions }}{% endif %}{% elif t.status == 'done' %}{{ t.done_at|lt }}{% else %}{{ _('no_estimate') }}{% endif %}</small></td>
+      {% if is_supervisor %}<td class="task-acts">{% if t.status != 'done' %}
+        <form method="post" action="/do/assign_to_task" class="inline row" style="gap:.25rem">{{ hidden() }}<input type="hidden" name="task_id" value="{{ t.id }}">
+          <select name="person_id" aria-label="{{ _('assign') }}">{% for f in free %}<option value="{{ f.id }}">{{ f.name }} · {{ f.fatigue.pct }}%{% if f.skills %} · {{ f.skills }}{% endif %}</option>{% endfor %}</select>
+          <button class="btn sm sec">+ {{ _('assign') }}</button></form>
+        <div class="row" style="gap:.25rem;margin-top:.25rem">
+          <form method="post" action="/do/task_extend" class="inline row" style="gap:.25rem">{{ hidden() }}<input type="hidden" name="task_id" value="{{ t.id }}"><input name="hours" type="number" step="0.5" min="0.5" value="2" style="width:4rem" aria-label="{{ _('hours') }}"><button class="btn sm sec">⏱ {{ _('btn_extend') }}</button></form>
+          <form method="post" action="/do/complete_task" class="inline">{{ hidden() }}<input type="hidden" name="task_id" value="{{ t.id }}"><button class="btn sm ok">✓ {{ _('btn_finished') }}</button></form>
+        </div>{% endif %}</td>{% endif %}
+    </tr>
+    {% endfor %}
+  </table></div>
+  {% if is_supervisor and p.status == 'active' %}
+  <details style="margin-top:.6rem"><summary>+ {{ _('new_task') }}</summary>
+    <form method="post" action="/do/task_create" class="fields" style="margin-top:.5rem">{{ hidden() }}<input type="hidden" name="incident_id" value="{{ p.id }}">
+      <label>{{ _('task') }}<input name="title" required></label>
+      <label>{{ _('type') }}<select name="type">{% for tt in ['job', 'ongoing', 'taper'] %}<option value="{{ tt }}">{{ _('tt_' ~ tt) }}</option>{% endfor %}</select></label>
+      <label>{{ _('skill') }}<input name="skill" list="skills"></label>
+      <label>{{ _('headcount') }}<input name="headcount" type="number" min="1" value="1"></label>
+      <label>{{ _('estimate_h') }}<input name="estimate_h" type="number" min="0.5" step="0.5" placeholder="{{ _('optional') }}"></label>
+      <label>{{ _('place') }}<input name="place"></label>
+      <div style="align-self:end"><button class="btn sm">{{ _('create') }}</button></div>
+    </form>
+    <small class="muted">{{ _('task_types_hint') }}</small>
+    <datalist id="skills">{% for s in skills %}<option value="{{ s }}">{% endfor %}</datalist>
+  </details>
+  {% endif %}
+</div>
+
+<div class="grid g2">
+  <div class="card">
+    <div class="card-head"><h2>{{ _('team') }}</h2><span class="muted">{{ team|length }}</span></div>
+    <table>{% for t in team %}<tr><td>{% if is_supervisor %}<a href="/people/{{ t.id }}">{{ t.name }}</a>{% else %}{{ t.name }}{% endif %}<br><small>{{ _('ir_' ~ t.incident_role) }} · {{ _('duty_' ~ t.duty) }}</small></td><td style="width:40%">{{ m.meter(t.fatigue) }}</td></tr>{% endfor %}</table>
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>{{ _('alerts') }}</h2><span class="muted">{{ alerts|length }}</span></div>
+    {{ m.alerts(alerts, _) }}
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>{{ _('stock_here') }}</h2><a href="/supplies">{{ _('nav_supplies') }} →</a></div>
+    <table>{% for s in stock %}<tr class="{{ 'low' if s.qty < s.min_level }}"><td>{{ s.item }}<br><small>{{ s.place }}</small></td><td class="num">{{ s.qty|n }} {{ s.unit }}{% if s.qty < s.min_level %}<br><small style="color:var(--red)">min {{ s.min_level|n }}</small>{% endif %}</td></tr>{% else %}<tr><td class="empty">—</td></tr>{% endfor %}</table>
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>{{ _('notes') }}</h2></div>
+    {% if is_supervisor %}<form method="post" action="/do/incident_note_add" class="row" style="gap:.3rem;margin-bottom:.5rem">{{ hidden() }}<input type="hidden" name="incident_id" value="{{ p.id }}"><input name="summary" required placeholder="{{ _('note') }}" style="flex:1"><button class="btn sm">{{ _('save') }}</button></form>{% endif %}
+    {% for n in notes %}<div class="logrow"><span class="badge b-{{ {'info': 'info', 'action': 'amber', 'urgent': 'red'}[n.importance] }}">{{ _('imp_' ~ n.importance) }}</span> <small>{{ n.created_at|lt }} · {{ n.person or 'autopilot' }}</small><br>{{ n.summary }}</div>{% else %}<div class="empty">—</div>{% endfor %}
+  </div>
+</div>
+<div class="card" style="margin-top:1rem">
+  <div class="card-head"><h2>{{ _('nav_log') }}</h2>{% if is_supervisor %}<a href="/log?project={{ p.id }}">{{ _('see_all') }}</a>{% endif %}</div>
+  {% for e in entries %}{{ m.logrow(e) }}{% endfor %}
+</div>
+{% endblock %}

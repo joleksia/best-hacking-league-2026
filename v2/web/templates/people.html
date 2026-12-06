@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}{{ _('nav_people') }}{% endblock %}
+{% block content %}
+<h1>{{ _('nav_people') }}</h1>
+<div class="grid g2" style="grid-template-columns:2fr 1fr">
+  <div class="card table-wrap">
+    <table>
+      <tr><th>{{ _('name') }}</th><th>{{ _('duty') }}</th><th>{{ _('task') }}</th><th style="width:22%">{{ _('fatigue') }}</th></tr>
+      {% for p in people %}
+      <tr><td><a href="/people/{{ p.id }}">{{ p.name }}</a>{% if not p.active %} <span class="badge">{{ _('inactive') }}</span>{% endif %}<br><small>{{ _('role_' ~ p.role) }}{% if p.skills %} · {{ p.skills }}{% endif %} · {{ p.languages }}</small></td>
+        <td><span class="badge b-{{ {'on': 'green', 'off': 'closed', 'resting': 'amber'}[p.duty] }}">{{ _('duty_' ~ p.duty) }}</span>{% if p.duty == 'resting' and p.resting_until %}<br><small>{{ _('until') }} {{ p.resting_until|lt('%H:%M') }}</small>{% endif %}</td>
+        <td>{{ p.task_title or '—' }}</td><td>{{ m.meter(p.fatigue) }}</td></tr>
+      {% endfor %}
+    </table>
+  </div>
+  <div class="stack">
+    <form method="post" action="/do/onboard_volunteer" class="card stack">
+      <h2>{{ _('onboard') }}</h2>
+      <label>{{ _('name') }}<input name="name" required></label>
+      <label>{{ _('phone') }}<input name="phone" type="tel"></label>
+      <label>{{ _('skills') }}<input name="skills" placeholder="first aid:2, driver"></label>
+      <label>{{ _('languages') }}<input name="languages" placeholder="pl, uk"></label>
+      <label>{{ _('project') }}<select name="incident_id"><option value="">—</option>{% for i in incidents %}<option value="{{ i.id }}">{{ i.name }}</option>{% endfor %}</select></label>
+      <small class="muted">{{ _('onboard_hint') }}</small>
+      <div><button class="btn">{{ _('create') }}</button></div>
+    </form>
+    <div class="card"><h2>{{ _('missing_info') }}</h2><small class="muted">{{ _('missing_info_hint') }}</small>
+      <div style="margin-top:.4rem;font-size:.88rem">{{ missing|length }} {{ _('open')|lower }}</div></div>
+  </div>
+</div>
+{% endblock %}

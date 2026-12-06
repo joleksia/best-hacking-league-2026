@@ -5,8 +5,8 @@ FROM python:3.13-slim-trixie
 WORKDIR /app
 COPY . .
 
-# pull 'requirements.txt' dependencies
-RUN python3 -m venv venv && pip install -r requirements.txt
+# pull 'requirements.txt' dependencies (system site-packages of the image; no venv needed)
+RUN pip install --no-cache-dir -r requirements.txt
 
 # expose '8000' port
 EXPOSE 8000

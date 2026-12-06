@@ -1,7 +1,7 @@
 """People, organization tree, skills, certificates and trainings.
 
 Trust rules (enforced here, not in the UI):
-- Only staff/admin can grant skills, verify certificates or mark training results.
+- Only a supervisor can grant skills, verify certificates or mark training results.
 - These three actions are human-only: an AI actor (autopilot, agents) is refused.
 - Special-category data (blood type, allergies) and contact data are never part of
   `redact()` output, which is the only person view AI tools receive.

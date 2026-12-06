@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}{{ _('nav_projects') }}{% endblock %}
+{% block content %}
+<h1>{{ _('nav_projects') }}</h1>
+<div class="grid g2">
+  <div class="card">
+    <table>
+      <tr><th>{{ _('name') }}</th><th>{{ _('status') }}</th><th class="num">{{ _('open_tasks') }}</th><th class="num">{{ _('working') }}</th></tr>
+      {% for p in projects %}
+      <tr><td><a href="/projects/{{ p.id }}">{{ p.name }}</a><br><small>{{ _('type_' ~ p.type) }} · {{ p.location or '—' }} · {{ p.started_at|lt }}</small></td>
+        <td><span class="badge b-{{ 'green' if p.status == 'active' else 'closed' }}">{{ _('st_' ~ p.status) }}</span></td>
+        <td class="num">{{ p.open_tasks }}</td><td class="num">{{ p.working }}</td></tr>
+      {% else %}<tr><td class="empty" colspan="4">{{ _('dash_no_active') }}</td></tr>{% endfor %}
+    </table>
+  </div>
+  {% if is_supervisor %}
+  <form method="post" action="/do/open_incident" class="card stack">
+    <h2>{{ _('new_project') }}</h2>
+    <label>{{ _('name') }}<input name="name" required placeholder="Powódź Kłodzko"></label>
+    <div class="fields">
+      <label>{{ _('type') }}<select name="type">{% for t in types %}<option value="{{ t }}">{{ _('type_' ~ t) }}</option>{% endfor %}</select></label>
+      <label>{{ _('location') }}<input name="location"></label>
+    </div>
+    <div class="fields">
+      <label>{{ _('lat') }}<input name="lat" type="number" step="any"></label>
+      <label>{{ _('lon') }}<input name="lon" type="number" step="any"></label>
+      <label>{{ _('volunteers_needed') }}<input name="volunteers_needed" type="number" min="0" value="0"></label>
+    </div>
+    <small class="muted">{{ _('new_project_hint') }}</small>
+    <div><button class="btn">{{ _('create') }}</button></div>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

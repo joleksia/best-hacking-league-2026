@@ -1,6 +1,6 @@
 """Translations: Polish, English, Ukrainian, Russian.
 
-Each key maps to (pl, en, uk, ru). tests/test_i18n.py checks that every key has all four
+Each key maps to (pl, en, uk, ru). tests/test_outputs.py (test_translations_complete_and_consistent) checks that every key has all four
 languages and identical {placeholders}, and that every key used in the code exists.
 Log entries are stored in Polish (the operating language); notifications and the UI use
 each person's own language.

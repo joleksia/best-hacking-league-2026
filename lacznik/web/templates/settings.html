@@ -2,6 +2,37 @@
 {% block title %}{{ _('nav_settings') }}{% endblock %}
 {% block content %}
 <h1>{{ _('nav_settings') }}</h1>
+<div class="grid g3" style="margin-bottom:1rem">
+  <div class="card">
+    <h2>{{ _('set_operations') }}</h2>
+    <small class="muted">{{ _('set_operations_hint') }}</small>
+    <div class="btns" style="margin-top:.6rem">
+      <form method="post" action="/settings/offline" class="inline">
+        {% if ai.cloud_off or ai.forced %}
+        <input type="hidden" name="on" value="0"><button class="btn ok">📶 {{ _('restore_cloud') }}</button>
+        {% else %}
+        <input type="hidden" name="on" value="1"><button class="btn warn">✂ {{ _('simulate_outage') }}</button>
+        {% endif %}
+      </form>
+      <form method="post" action="/autopilot/run" class="inline"><button class="btn">⚙ {{ _('run_autopilot') }}</button></form>
+    </div>
+    <div style="margin-top:.5rem"><span class="pill {{ ai.mode }}"><span class="led"></span>{{ _('ai_' ~ ai.mode) }}</span>
+      <small class="muted">{{ _('autonomy') }}: {{ _('aut_' ~ ai.autonomy) }} · {{ _('verifiers') }}: {{ ai.verifiers }}{% if autopilot_last %} · {{ _('autopilot_last') }} {{ autopilot_last|lt('%H:%M') }}{% endif %}</small></div>
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>📜 {{ _('nav_log') }}</h2><a class="btn sm" href="/log">{{ _('open') }} →</a></div>
+    <small class="muted">{{ _('set_log_hint') }}</small>
+    <div style="margin-top:.4rem">{{ _('r_chain') }}: {{ '✓ OK' if chain.ok else '✗ #' ~ chain.first_bad_id }} ({{ chain.checked }})</div>
+  </div>
+  <div class="card">
+    <h2>{{ _('join_phones') }}</h2>
+    <p class="muted" style="font-size:.88rem">{{ _('join_phones_hint') }}</p>
+    <div class="row" style="align-items:flex-start">
+      <img class="qr" src="/api/qr.svg" alt="QR">
+      <div style="font-size:.85rem">{% for u in lan %}<div class="mono">{{ u }}</div>{% else %}<div class="muted">{{ _('no_lan') }}</div>{% endfor %}</div>
+    </div>
+  </div>
+</div>
 <div class="card" style="margin-bottom:1rem"><div class="card-head"><h2>🧭 {{ _('ai_log') }}</h2><a class="btn sm" href="/ai/runs">{{ _('open') }} →</a></div>
   <small class="muted">{{ _('ai_log_hint') }}</small></div>
 <div class="card" style="margin-bottom:1rem"><h2>🎤 {{ _('stt_title') }}</h2>

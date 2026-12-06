@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}{{ _('nav_assistant') }}{% endblock %}
+{% block content %}
+<h1>{{ _('nav_assistant') }}</h1>
+<p class="muted">{{ _('assistant_hint') }}</p>
+{% if not ready %}<div class="flash warn">{{ _('assistant_no_model') }}</div>{% endif %}
+<div class="chat card">
+  <div class="chat-log">
+    {% for h in history %}
+    <div class="msg user">{{ h.text }}</div>
+    <div class="msg assistant k-{{ h.kind }}">
+      {% for l in h.lines %}<div>{{ l }}</div>{% endfor %}
+      {% if h.kind == 'confirm' %}
+      <form method="post" action="/assistant/force" class="inline" style="margin-top:.4rem">
+        <input type="hidden" name="recipe" value="{{ h.recipe }}"><input type="hidden" name="args" value="{{ h.args|tojson|forceescape }}">
+        <button class="btn danger sm">{{ _('btn_force') }}</button></form>
+      {% elif h.kind == 'plan_queued' %}<a class="btn sm sec" href="/approvals" style="margin-top:.4rem">{{ _('nav_approvals') }} →</a>{% endif %}
+      <div class="meta">{{ _('ak_' ~ h.kind) }}{% if h.model %} · {{ h.model }}{% endif %}{% if h.english and h.lang != 'en' %} · “{{ h.english }}”{% endif %}</div>
+    </div>
+    {% else %}<div class="empty">{{ _('assistant_examples') }}</div>{% endfor %}
+  </div>
+  <form method="post" action="/assistant" class="chat-form">
+    <textarea id="as-text" name="text" rows="2" required autofocus placeholder="{{ _('assistant_placeholder') }}"></textarea>
+    <button type="button" class="btn sec mic" data-mic="as-text" title="{{ _('voice_mic') }}" aria-label="{{ _('voice_mic') }}">🎤</button>
+    <button class="btn">{{ _('send') }}</button>
+    <small class="mic-hint muted"></small>
+  </form>
+</div>
+{% endblock %}
+{% block scripts %}<script>(function(){var l=document.querySelector('.chat-log');if(l)l.scrollTop=l.scrollHeight;
+var t=document.querySelector('.chat-form textarea');t&&t.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();t.form.submit();}});})();</script>{% endblock %}

@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}{{ _('nav_tree') }}{% endblock %}
+{% macro var(v) -%}
+<label class="tv{{ ' edited' if v.preset_value is not none and v.preset_value != v.value }}">
+  <span class="tv-l">{{ _('var_' ~ v.key) }}</span>
+  <span class="tv-i">
+  {% if v.choices %}<select name="{{ v.key }}">{% for c in v.choices %}<option value="{{ c }}" {{ 'selected' if c == v.value }}>{{ _('choice_' ~ v.key ~ '_' ~ c) }}</option>{% endfor %}</select>
+  {% else %}<input name="{{ v.key }}" type="number" value="{{ v.value }}" min="{{ v.lo }}" max="{{ v.hi }}" step="{{ '0.05' if v.unit == 'share' else ('0.25' if v.unit == 'h' else '1') }}"><span class="unit">{{ '(0–1)' if v.unit == 'share' else v.unit }}</span>{% endif %}
+  </span>
+  {% if v.preset_value is not none and v.preset_value != v.value %}<small class="tv-p">{{ _('preset') }}: {{ v.preset_value }}</small>{% endif %}
+</label>
+{%- endmacro %}
+{% macro node(id, cls='') -%}{% set b = branches[id] %}<div class="tnode {{ cls }}" id="b-{{ id }}"><div class="tn-h">{{ _('br_' ~ id) }}</div><div class="tn-d">{{ _('br_' ~ id ~ '_d') }}</div>{% for v in b.vars %}{{ var(v) }}{% endfor %}</div>{%- endmacro %}
+{% block content %}
+<div class="dash-head">
+  <div><h1 style="margin-bottom:.1rem">{{ _('nav_tree') }}</h1><div class="muted" style="font-size:.88rem">{{ _('tree_hint') }}</div></div>
+  <form method="post" action="/settings/tree" class="inline row" style="gap:.3rem">
+    <label class="row" style="gap:.3rem;margin:0">{{ _('preset') }}<select name="preset">{% for name in presets %}<option value="{{ name }}" {{ 'selected' if name == preset }}>{{ _('type_' ~ name) if name != 'default' else _('preset_default') }}</option>{% endfor %}</select></label>
+    <button class="btn sec sm" title="{{ _('preset_apply_hint') }}">{{ _('apply_preset') }}</button>
+  </form>
+</div>
+
+<form method="post" action="/settings/tree" class="tree2">
+  <div class="tflow">
+    <div class="tstart">{{ _('tr_every_cycle') }}</div>
+    <div class="tarrow"></div>
+    {{ node('fatigue') }}
+    <div class="tformula">{{ _('tr_formula') }}</div>
+    <div class="tarrow"></div>
+    <div class="tnode" id="b-thresholds"><div class="tn-h">{{ _('br_thresholds') }}</div><div class="tn-d">{{ _('br_thresholds_d') }}</div>
+      <div class="tsplit">
+        {% for v in branches['thresholds'].vars %}<div class="tleaf tl-{{ loop.index }}">{{ var(v) }}<div class="tl-out">{{ _('tr_out_' ~ v.key) }}</div></div>{% endfor %}
+      </div>
+    </div>
+    <div class="tarrow"></div>
+    <div class="tq">{{ _('tr_q_replacement') }}</div>
+    <div class="tsplit two">
+      <div class="tleaf yes"><b>{{ _('yes') }}</b><div class="tl-out">{{ _('tr_yes_replace') }}</div></div>
+      <div>{{ node('crisis', 'no') }}</div>
+    </div>
+  </div>
+  <div class="tside">
+    {{ node('big') }}
+    {{ node('tasks') }}
+    {{ node('autopilot') }}
+    <div class="tsave card">
+      <label>{{ _('why_change') }}<input name="why" placeholder="{{ _('optional') }}"></label>
+      <div class="btns"><button class="btn">{{ _('save') }}</button><a class="btn sec" href="/settings/tree">{{ _('cancel') }}</a></div>
+      <small class="muted">{{ _('tree_rules') }}</small>
+    </div>
+  </div>
+</form>
+
+<div class="card" style="margin-top:1rem">
+  <h2>{{ _('presets_table') }}</h2>
+  <div class="table-wrap"><table>
+    <tr><th>{{ _('preset') }}</th>{% for k in preset_keys %}<th class="num">{{ _('var_' ~ k) }}</th>{% endfor %}</tr>
+    {% for name, vals in presets.items() %}<tr class="{{ 'on' if name == preset }}"><td><b>{{ _('type_' ~ name) if name != 'default' else _('preset_default') }}</b></td>{% for k in preset_keys %}<td class="num">{{ vals[k]|n }}</td>{% endfor %}</tr>{% endfor %}
+  </table></div>
+  <small class="muted">{{ _('presets_hint') }}</small>
+</div>
+{% endblock %}

@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}{{ _('nav_settings') }}{% endblock %}
+{% block content %}
+<h1>{{ _('nav_settings') }}</h1>
+<div class="grid g2">
+  <form method="post" action="/settings/switch" class="card">
+    <h2>{{ _('autonomy') }}</h2>
+    {% for a in ['autopilot', 'assisted', 'manual'] %}
+    <label class="radio"><input type="radio" name="autonomy" value="{{ a }}" {{ 'checked' if autonomy == a }}><span><b>{{ _('mode_' ~ a) }}</b><br><small class="muted">{{ _('mode_' ~ a ~ '_hint') }}</small></span></label>
+    {% endfor %}
+    <div style="margin-top:.6rem"><button class="btn">{{ _('save') }}</button></div>
+  </form>
+  <div class="card">
+    <h2>{{ _('set_operations') }}</h2>
+    <small class="muted">{{ _('set_operations_hint') }}</small>
+    <div class="btns" style="margin-top:.6rem">
+      <form method="post" action="/settings/switch" class="inline">
+        {% if cloud_off %}<input type="hidden" name="cloud_off" value="0"><button class="btn ok">📶 {{ _('restore_cloud') }}</button>
+        {% else %}<input type="hidden" name="cloud_off" value="1"><button class="btn warn">✂ {{ _('simulate_outage') }}</button>{% endif %}
+      </form>
+      <form method="post" action="/settings/autopilot-run" class="inline"><button class="btn sec">⚙ {{ _('run_autopilot') }}</button></form>
+    </div>
+    <small class="muted" style="display:block;margin-top:.5rem">{{ _('autopilot_every', n=every|n) }}{% if autopilot_last %} · {{ _('autopilot_last') }} {{ autopilot_last|lt('%H:%M') }}{% endif %}</small>
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>{{ _('nav_tree') }}</h2><a class="btn sm" href="/settings/tree">{{ _('open') }} →</a></div>
+    <small class="muted">{{ _('tree_hint') }}</small>
+    <div style="margin-top:.4rem">{{ _('preset') }}: <b>{{ _('type_' ~ preset) if preset != 'default' else _('preset_default') }}</b></div>
+  </div>
+  <div class="card">
+    <h2>{{ _('models') }}</h2>
+    <small class="muted">{{ _('models_hint') }}</small>
+    <table style="margin-top:.4rem">{% for role in ['main', 'verifier'] %}{% for m in llm[role] %}
+      <tr><td>{{ _('llm_' ~ role) if loop.first else '' }}</td><td class="mono">{{ m.model }}{% if m.local %} <span class="badge blue">{{ _('local') }}</span>{% endif %}{% if m.fallback %} <span class="badge amber">{{ _('fallback') }}</span>{% endif %}</td>
+        <td>{% if not m.configured %}<span class="badge">{{ _('no_key') }}</span>{% elif m.usable %}<span class="badge green">OK</span>{% else %}<span class="badge red">{{ _('down') }}</span>{% endif %}</td></tr>
+    {% endfor %}{% endfor %}</table>
+  </div>
+  <div class="card">
+    <h2>🎤 {{ _('stt_title') }}</h2>
+    <ol style="margin:.2rem 0 0;padding-left:1.2rem;font-size:.9rem">{% for e in stt %}<li>{{ _('stt_' ~ e.tier) }}{% if e.engine != '—' %} · <span class="mono">{{ e.engine }}</span>{% endif %}</li>{% endfor %}</ol>
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>{{ _('nav_log') }}</h2><a class="btn sm" href="/log">{{ _('open') }} →</a></div>
+    <small class="muted">{{ _('set_log_hint') }}</small>
+    <div style="margin-top:.4rem">{{ _('chain') }}: {% if chain.ok %}<span class="integrity-ok">✓ OK</span> ({{ chain.checked }}){% else %}<b style="color:var(--red)">✗ #{{ chain.first_bad_id }}</b>{% endif %}</div>
+  </div>
+</div>
+{% endblock %}
