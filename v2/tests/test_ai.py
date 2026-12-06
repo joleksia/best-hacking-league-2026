@@ -288,3 +288,43 @@ def test_the_model_cannot_force_through_its_arguments(env):
     fake.handlers["verifier"] = lambda s, u: {"verdicts": [], "missing": []}
     out = planner.plan(conn, person("ewa"), "x", "wrap up", "en")
     assert out["kind"] == "plan_queued" and "force" not in out["steps"][0]["args"]
+
+
+# ---------------------------------------------------------------- guards against invented facts (6 Dec, seen live)
+def test_greeting_is_answered_by_code_and_never_becomes_a_report(env):
+    conn, ids, fake, person = env
+    for text in ("Hello", "Cześć!", "dzień dobry", "Dzięki", "ok"):
+        out = router.handle(conn, person("anna"), text, "pl")
+        assert out["kind"] == "unclear" and "Cześć" in out["lines"][0], text
+    assert fake.calls == []                                            # the model was not asked at all
+    assert conn.execute("SELECT COUNT(*) FROM incident_notes").fetchone()[0] == 0
+
+
+def test_too_short_to_be_a_report(env):
+    conn, ids, fake, person = env
+    fake.handlers["router"] = lambda s, u: {"lang": "pl", "english": u, "kind": "volunteer_report"}
+    fake.handlers["report"] = lambda s, u: {"summary": "30 families were displaced", "importance": "urgent"}
+    out = router.handle(conn, person("anna"), "hel", "pl")
+    assert out["kind"] == "unclear" and fake.count("report") == 0
+    assert conn.execute("SELECT COUNT(*) FROM incident_notes").fetchone()[0] == 0
+
+
+def test_report_summary_with_invented_numbers_is_not_used(env):
+    conn, ids, fake, person = env
+    fake.handlers["report"] = lambda s, u: {"summary": "In Nysa 30 families were displaced and 15 people are hurt.",
+                                            "importance": "urgent", "suggested_action": "Send 15 medics."}
+    text = "w szkole jest dużo ludzi i robi się ciasno"
+    out = router.report(conn, person("anna"), ids["incident"], text)
+    assert out["summary"] == text and out["importance"] == "info"     # the original words, no invented numbers
+    assert conn.execute("SELECT COUNT(*) FROM alerts WHERE text LIKE '%30 families%'").fetchone()[0] == 0
+    fake.handlers["report"] = lambda s, u: {"summary": "The kitchen served 120 meals.", "importance": "info"}
+    assert router.report(conn, person("anna"), ids["incident"], "kuchnia wydała 120 posiłków")["summary"] == \
+        "The kitchen served 120 meals."                                 # numbers from the text are fine
+
+
+def test_yes_and_no_still_reach_the_model(env):
+    conn, ids, fake, person = env
+    fake.handlers["router"] = lambda s, u: {"lang": "pl", "english": u, "kind": "unclear", "reply": "?"}
+    for text in ("tak", "nie"):
+        router.handle(conn, person("ewa"), text, "pl")
+    assert fake.count("router") == 2

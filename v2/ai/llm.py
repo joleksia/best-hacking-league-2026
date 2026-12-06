@@ -208,6 +208,35 @@ def available(role: str) -> bool:
     return any(_usable(s) for s in chain(role))
 
 
+_probe: dict[str, tuple[float, bool]] = {}
+
+
+def reachable(spec: ModelSpec, ttl: float = 30.0, timeout: float = 0.8) -> bool:
+    """Local servers only: a quick GET {base_url}/models, cached for ttl seconds, so the header badge does not claim a
+    local model that is not running. Cloud models count as reachable while they have a key and are not cooling down."""
+    if not spec.local:
+        return True
+    now = time.time()
+    hit = _probe.get(spec.base_url)
+    if hit and now - hit[0] < ttl:
+        return hit[1]
+    try:
+        with httpx.Client(timeout=timeout) as client:
+            ok = client.get(f"{spec.base_url}/models").status_code < 500
+    except httpx.HTTPError:
+        ok = False
+    _probe[spec.base_url] = (now, ok)
+    return ok
+
+
+def mode(role: str = "main") -> str:
+    """What would answer right now: 'cloud', 'local', or 'none' (no model: the person uses the forms)."""
+    for s in chain(role):
+        if _usable(s) and reachable(s):
+            return "local" if s.local else "cloud"
+    return "none"
+
+
 def unavailable_reason(role: str) -> str:
     """Why no model of the role can be used right now (shown in the UI and the decision trace)."""
     parts = []

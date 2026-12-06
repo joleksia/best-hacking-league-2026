@@ -23,7 +23,9 @@ How to choose:
    should do the work when the person leaves that open: code picks people by skill and fatigue (recipes "replace",
    "release" and the planner do this).
 6. A question about the current state (who is tired, how much water is left, what is open) is kind question.
-7. A volunteer describing what is happening on the ground, not giving a command, is kind volunteer_report.
+7. A volunteer describing something concrete that is happening on the ground (what, where, how many), not giving
+   a command, is kind volunteer_report. A greeting, thanks or small talk ("hello", "cześć", "ok", "dzięki") is
+   never a report: kind unclear, reply in one short sentence with what you can help with.
 8. A volunteer asking to change someone else, or anything only supervisors may do, is kind forbidden: reply in their
    language and say that a supervisor can do it.
 

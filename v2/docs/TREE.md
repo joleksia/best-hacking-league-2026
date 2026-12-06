@@ -292,6 +292,8 @@ the portal can never skip a mandatory step such as unassigning before off duty.
 
 ## 11. Scope kept from v1 (Q1, Q2, Q19)
 
-Kept: MCP server, hash-chained log, UI in Polish, English and Ukrainian, organization and people, shelter dataset
-limited to Warsaw, speech through whisper.cpp (cloud first when online).
-Dropped: certificates, ACP agent, 4th language (Russian). Postponed: PDF reports, trainings (to confirm).
+Kept: MCP server, hash-chained log, UI in Polish, English and Ukrainian, organization and people, speech through
+whisper.cpp (cloud first when online). Brought back on 6 Dec: the ACP agent for JetBrains Air (over the v2 router),
+the floating assistant, the PSP shelter dataset for all of Poland (87,806 points), and the project report (PDF + CSV,
+an AI summary whose sentences must cite real log entries).
+Dropped: certificates, 4th language (Russian). Postponed: trainings.

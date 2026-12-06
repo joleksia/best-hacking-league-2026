@@ -5,7 +5,7 @@ Times are relative to now, so the demo always looks live. Chosen so every branch
 - one job is past its expected end (check card), one ongoing task has no estimate, one taper task;
 - water at the shelter is below its minimum (stock alert); one victim is missing (alert).
 
-Run: python -m v2.seed  (from the repo root; writes v2/data/lacznik.db, replacing it)
+Run: make reset  (= python -m v2 seed, from the repo root; writes v2/data/lacznik.db, replacing it)
 """
 from __future__ import annotations
 
@@ -165,4 +165,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    from . import config
+    config.load_env()
     main()

@@ -195,10 +195,12 @@ CREATE TABLE IF NOT EXISTS sessions (
     expires   TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS shelters (           -- official PSP refuge points, Warsaw only (Q2), read-only reference
+CREATE TABLE IF NOT EXISTS shelters (           -- official PSP refuge points, all of Poland, read-only reference
     id           TEXT PRIMARY KEY,
     lat          REAL NOT NULL,
     lon          REAL NOT NULL,
     address      TEXT,
     availability TEXT                             -- "Całodobowa" (24 h) or "Na żądanie" (on request)
 );
+
+CREATE INDEX IF NOT EXISTS shelters_lat_lon ON shelters(lat, lon);   -- viewport queries on the map

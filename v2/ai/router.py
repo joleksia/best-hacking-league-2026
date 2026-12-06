@@ -16,6 +16,7 @@ from __future__ import annotations
 import inspect
 import json
 import os
+import re
 import sqlite3
 import typing
 from pathlib import Path
@@ -226,6 +227,30 @@ def _actor_text(actor: dict) -> str:
 
 
 # ---------------------------------------------------------------- the entry point
+GREETINGS = {"hej", "hejka", "czesc", "siema", "hello", "hi", "hey", "dzien dobry", "dobry wieczor", "witam", "witaj",
+             "dzieki", "dziekuje", "thanks", "thank you", "ok", "okay", "dobrze", "pryvit", "привіт", "дякую", "добрий день",
+             "test", "ping", "halo", "hallo"}
+
+
+_GREETINGS_FOLDED = {" ".join(re.findall(r"\w+", _fold(g))) for g in GREETINGS}
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"\w+", text or "")
+
+
+def small_talk(text: str) -> bool:
+    """A greeting or thanks on its own: answered by code, never sent to the model as a command or a report."""
+    t = " ".join(_words(_fold(text))).strip()
+    return t in _GREETINGS_FOLDED          # an explicit list only: "tak" / "nie" must still reach the model
+
+
+def _numbers_invented(summary: str, original: str) -> bool:
+    """True when the model's summary contains a number the original text does not (an invented fact)."""
+    have = set(re.findall(r"\d+", original or ""))
+    return any(n not in have for n in re.findall(r"\d+", summary or ""))
+
+
 def handle(conn: sqlite3.Connection, actor: dict, text: str, lang: str = "pl", force: bool = False,
            history: list[dict] | None = None) -> dict:
     """One message from the assistant box. Returns {kind, lines, ...}; 'confirm' when a big change needs force.
@@ -233,6 +258,8 @@ def handle(conn: sqlite3.Connection, actor: dict, text: str, lang: str = "pl", f
     text = (text or "").strip()
     if not text:
         return {"kind": "unclear", "lines": []}
+    if small_talk(text):
+        return {"kind": "unclear", "lines": [_t(lang, "hello")]}
     if not model_ready(conn):
         return {"kind": "no_model", "lines": [_t(lang, "no_model")], "reason": llm.unavailable_reason("main")}
     system = prompt("router", actor=_actor_text(actor), context=context(conn), recipes=catalog("recipe"),
@@ -251,6 +278,8 @@ def handle(conn: sqlite3.Connection, actor: dict, text: str, lang: str = "pl", f
         return {**base, "lines": [str(r.get("reply") or _t(lang, "unclear"))]}
     if kind == "question":
         return {**base, "lines": [answer(conn, text, lang, actor, history)]}
+    if kind == "volunteer_report" and len(_words(text)) < 3:      # too little to be a field report: ask instead
+        return {**base, "kind": "unclear", "lines": [_t(lang, "hello")]}
     if kind == "volunteer_report":
         iid = _member_incident(conn, actor["id"])
         if not iid:
@@ -340,7 +369,11 @@ def state(conn: sqlite3.Connection, me: dict | None = None) -> str:
     out.append("Open alerts: " + ("; ".join(f"[{a['level']}] {a['text']}" for a in alerts) or "none"))
     n24 = conn.execute("SELECT COUNT(*) FROM shelters WHERE availability = 'Całodobowa'").fetchone()[0]
     nall = conn.execute("SELECT COUNT(*) FROM shelters").fetchone()[0]
-    out.append(f"Official PSP refuge points in Warsaw: {nall} ({n24} open 24 h); shown on the dashboard map.")
+    out.append(f"Official PSP refuge points in Poland: {nall} ({n24} open 24 h); a layer on the dashboard map.")
+    for inc in rows(conn, "SELECT name, lat, lon FROM incidents WHERE status = 'active' AND lat IS NOT NULL"):
+        near = db.nearest_shelters(conn, inc["lat"], inc["lon"])
+        out.append(f"Nearest 24 h PSP refuge points to project {inc['name']}: " +
+                   ("; ".join(f"{s['address']} ({s['km']} km)" for s in near) or "none within 30 km"))
     on = rows(conn, "SELECT id, name FROM people WHERE duty = 'on' AND active = 1")
     ranked = sorted(((rules.fatigue(conn, p["id"])["pct"], nm(p)) for p in on), reverse=True)
     out.append("On duty by fatigue, highest first: " + "; ".join(f"{n} {pct}%" for pct, n in ranked))
@@ -368,12 +401,16 @@ def report(conn: sqlite3.Connection, actor: dict, incident_id: int, text: str) -
     alert (+ the suggestion in Approvals). Without a model the original text is kept as an info note."""
     inc = row(conn, "SELECT name FROM incidents WHERE id = ?", (incident_id,))
     summary, importance, action = text[:300], "info", ""
-    if model_ready(conn):
+    if model_ready(conn) and len(_words(text)) >= 3:
         try:
             r = _json("main", prompt("report", incident=inc["name"] if inc else "?"), text)
-            summary = str(r.get("summary") or summary)[:400]
-            importance = r.get("importance") if r.get("importance") in ("info", "action", "urgent") else "info"
-            action = str(r.get("suggested_action") or "")[:300]
+            got = str(r.get("summary") or "")[:400]
+            if got and not _numbers_invented(got, text):          # a summary with invented numbers is not used
+                summary = got
+                importance = r.get("importance") if r.get("importance") in ("info", "action", "urgent") else "info"
+                action = str(r.get("suggested_action") or "")[:300]
+                if _numbers_invented(action, text):
+                    action = ""
         except llm.LLMError:
             pass
     lines = [f"Report saved ({importance}): {summary}"]
@@ -396,6 +433,11 @@ _FIXED = {
     "no_model": ("Asystent jest teraz niedostępny (brak modelu). Użyj formularzy na stronach.",
                  "The assistant is unavailable right now (no model answers). Use the forms on the pages.",
                  "Асистент зараз недоступний (немає моделі). Скористайтеся формами на сторінках."),
+    "hello": ("Cześć! Napisz polecenie, pytanie albo meldunek, np. „kto jest najbardziej zmęczony?”, „zwolnij Martę”, "
+              "„w szkole kończy się woda”.",
+              "Hi! Write a command, a question or a report, e.g. \"who is most tired?\", \"release Marta\", "
+              "\"the school is running out of water\".",
+              "Привіт! Напишіть команду, питання або донесення, напр. «хто найбільш втомлений?», «звільни Марту»."),
     "unclear": ("Nie rozumiem. Napisz, kogo lub co dotyczy polecenie.",
                 "I did not understand. Say who or what the command is about.",
                 "Я не зрозумів. Напишіть, кого або чого стосується команда."),

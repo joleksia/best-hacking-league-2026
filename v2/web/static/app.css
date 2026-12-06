@@ -221,6 +221,7 @@ details > summary { cursor: pointer; font-weight: 650; color: var(--blue); margi
   box-shadow: 0 6px 20px rgba(15, 29, 51, .28); }
 .qa-fab:hover, .qa-fab:focus-visible { background: var(--navy-2); outline: 3px solid var(--accent); outline-offset: 2px; }
 body.qa-open .qa-fab { display: none; }
+.qa[hidden], .qa-log[hidden] { display: none; }
 .qa { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 2001; width: min(820px, calc(100vw - 24px));
   background: #1d2433; color: #e9edf5; border: 1px solid #2f3a50; border-radius: 18px;
   box-shadow: 0 18px 50px rgba(5, 12, 25, .45); overflow: hidden; }
@@ -357,6 +358,11 @@ body.has-sn .top a[href="/logout"] { color: var(--ink-2) !important; }
 .plist a.prow:hover { border-color: #b9c6da; background: #fafbfd; text-decoration: none; }
 .plist .prow .meta { font-size: .8rem; color: var(--muted); }
 #dmap { height: 320px; border-radius: 8px; border: 1px solid var(--line); }
+.leaflet-marker-icon.psp-cl { display: flex; align-items: center; justify-content: center; border-radius: 50%;
+  background: rgba(30, 125, 58, .82); color: #fff; font-size: .72rem; font-weight: 700; line-height: 1;
+  border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .3); }
+.leaflet-control-layers label { display: flex; align-items: center; gap: .35rem; margin: 0; font-size: .82rem; }
+.leaflet-control-layers input { width: auto; min-height: 0; padding: 0; margin: 0; }
 .dash-bottom { margin-top: 1rem; }
 
 /* ---------------------------------------------------------------- v2 additions */

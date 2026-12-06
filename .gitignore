@@ -325,17 +325,13 @@ __marimo__/
 .streamlit/secrets.toml
 
 
-# Łącznik runtime data (the offline shelter snapshot in data/shelters/ IS committed)
-data/*.db
-data/*.db-wal
-data/*.db-shm
-data/backups/
-data/reports/
-data/voice/
-data/shelters/punkty_schronienia.csv
-# reports downloaded from the app (generated output)
-raport-projekt-*.pdf
-raport-projekt-*-csv.zip
+# Łącznik runtime data (database, voice notes, reports written by the ACP /report command)
+v2/data/
+# v1's runtime folder (v1 is in tag v1-final); kept ignored so its databases and voice notes are never committed
+/data/
+# reports downloaded from the app
+raport-*.pdf
+raport-*-csv.zip
 .pytest_cache/
 
 # macOS Finder metadata

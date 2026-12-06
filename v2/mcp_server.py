@@ -1,6 +1,6 @@
-"""MCP server (Model Context Protocol, stdio), kept from v1 (Q2): Łącznik v2's tools for any MCP client.
+"""MCP server (Model Context Protocol, stdio): Łącznik v2's tools for any MCP client.
 
-    python -m v2.mcp_server        # Claude Desktop, JetBrains AI Assistant, any MCP host
+    make mcp   (= python -m v2 mcp)   # Claude Desktop, JetBrains AI Assistant, any MCP host
 
 Tools offered:
   ask            a message in plain language -> the same router as the web assistant (TREE 2)
@@ -158,4 +158,6 @@ def serve(stdin=None, stdout=None, path=None) -> None:
 
 
 if __name__ == "__main__":
+    from . import config
+    config.load_env()
     serve()

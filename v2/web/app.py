@@ -4,7 +4,7 @@ Every change goes through one handler, POST /do/<tool>: form fields become the t
 runs as the signed-in person, and the result (done, warnings, suggestions) comes back as a flash message. A big
 change (recipes.BigChange) shows a confirm page with the warning, the safer suggestion and a Force button.
 
-Run (from the repo root):  python -m v2.web  -> http://127.0.0.1:8090   (python -m v2.seed first for demo data)
+Run (from the repo root):  make   (= python -m v2 serve; the first start loads the demo)  -> http://127.0.0.1:8090
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from .. import approvals, autopilot, clock, db, recipes, rules, settings_tree
+from .. import approvals, autopilot, clock, db, recipes, reports, rules, settings_tree
 from ..recipes import BigChange
 from ..tools import REGISTRY, ToolError, info, verify_log
 from ..tools.base import VOLUNTEER_TOOLS, log, row, rows
@@ -36,12 +36,14 @@ from ..tools.incidents import members
 from ..tools.tasks import assigned
 from ..ai import router as ai_router
 from ..ai import speech
+from ..ai import llm
 from . import i18n
 
 HERE = Path(__file__).parent
 TZ = ZoneInfo(os.environ.get("LACZNIK_TZ", "Europe/Warsaw"))
 COOKIE, FLASH = "lz2", "lz2_flash"
 SESSION_H = 12
+SHELTER_POINTS_ZOOM, SHELTER_POINTS_MAX = 12, 4000     # PSP map layer: points from this zoom, else clusters
 INCIDENT_TYPES = ("flood", "fire", "earthquake", "accident", "derailment", "refugees", "other")
 
 
@@ -125,6 +127,8 @@ def _render(request: Request, name: str, ctx: dict, status: int = 200) -> HTMLRe
         base["pending_count"] = conn.execute("SELECT COUNT(*) FROM approvals WHERE status = 'pending'").fetchone()[0]
         base["autonomy"] = approvals.autonomy(conn)
         base["cloud_off"] = db.rule(conn, "cloud_off") == 1
+        llm.sync_cloud_switch(conn)
+        base["ai_mode"] = llm.mode("main")             # the badge says what really answers, not just the switch
         base["alerts_open"] = conn.execute("SELECT COUNT(*) FROM alerts WHERE closed_at IS NULL").fetchone()[0]
     resp = templates.TemplateResponse(request, name, {**base, **ctx}, status_code=status)
     if request.cookies.get(FLASH):
@@ -472,6 +476,32 @@ def _routes(app: FastAPI) -> None:
             "preset_hint": inc["type"] if inc["type"] in settings_tree.PRESETS else None})
 
     # ------------------------------------------------------------ people (Organization)
+    @app.get("/projects/{iid}/report.pdf")
+    def project_report_pdf(request: Request, iid: int):
+        """PDF: facts, tables, the log, and an AI summary where every sentence cites log entries [#id]."""
+        if (r := sup_only(request)):
+            return r
+        try:
+            d, summ = reports.build(request.state.conn, iid, _lang(request))
+        except KeyError:
+            return Response(status_code=404)
+        name = f"raport-{iid}-{clock.now().strftime('%Y%m%d-%H%M')}.pdf"
+        return Response(reports.pdf(d, summ, _lang(request)), media_type="application/pdf",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    @app.get("/projects/{iid}/report.zip")
+    def project_report_csv(request: Request, iid: int):
+        """CSV files (summary, tasks, people, stock, victims, log) in one zip."""
+        if (r := sup_only(request)):
+            return r
+        try:
+            d, summ = reports.build(request.state.conn, iid, _lang(request))
+        except KeyError:
+            return Response(status_code=404)
+        name = f"raport-{iid}-{clock.now().strftime('%Y%m%d-%H%M')}-csv.zip"
+        return Response(reports.csv_zip(d, summ), media_type="application/zip",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
     @app.get("/people", response_class=HTMLResponse)
     def people_page(request: Request):
         if (r := sup_only(request)):
@@ -637,6 +667,39 @@ def _routes(app: FastAPI) -> None:
             _remember(request, {"text": text, **out})
         return RedirectResponse("/assistant", 303)
 
+    def _public(entry: dict, lang: str) -> dict:
+        """One exchange as JSON for the floating assistant (same fields the Assistant page shows)."""
+        keep = ("text", "kind", "lines", "recipe", "args", "model", "english", "lang", "at")
+        out = {k: entry.get(k) for k in keep if entry.get(k) is not None}
+        out["lines"] = [str(x) for x in entry.get("lines") or []]
+        meta = i18n.t(lang, "ak_" + str(entry.get("kind")))
+        if entry.get("english") and entry.get("lang") not in (None, "en"):
+            meta += f" · “{entry['english']}”"
+        out["label"] = meta
+        return out
+
+    @app.get("/api/assistant")
+    def api_assistant_history(request: Request):
+        lang = _lang(request)
+        return {"messages": [_public(h, lang) for h in _HISTORY.get(request.state.user["id"], [])]}
+
+    @app.post("/api/assistant")
+    async def api_assistant_send(request: Request):
+        """The floating assistant: same router, same rules and same per-person conversation as POST /assistant."""
+        conn, user = request.state.conn, request.state.user
+        try:
+            body = await request.json()
+        except ValueError:
+            body = {}
+        text = str((body or {}).get("text") or "").strip()[:2000]
+        lang = _lang(request)
+        if not text:
+            return JSONResponse({"error": i18n.t(lang, "bad_input")}, status_code=400)
+        out = ai_router.handle(conn, user, text, lang, history=_HISTORY.get(user["id"], []))
+        entry = {"text": text, **out}
+        _remember(request, entry)
+        return _public(entry, lang)
+
     @app.post("/assistant/force")
     async def assistant_force(request: Request):
         """The Force button under a big change the assistant could not run (args are already resolved ids)."""
@@ -663,10 +726,32 @@ def _routes(app: FastAPI) -> None:
         _remember(request, entry)
         return RedirectResponse("/assistant", 303)
 
+    @app.get("/api/poland.geojson")
+    def api_poland(request: Request):
+        """Voivodeship outlines (Natural Earth, public domain): the map's background when OSM tiles cannot load offline."""
+        return FileResponse(HERE.parent / "assets" / "poland_voivodeships.geojson", media_type="application/geo+json")
+
     @app.get("/api/shelters")
-    def api_shelters(request: Request):
-        """Official PSP refuge points, Warsaw only (Q2): a map layer on the dashboard."""
-        return rows(request.state.conn, "SELECT id, lat, lon, address, availability FROM shelters")
+    def api_shelters(request: Request, bbox: str = "", zoom: int = 6):
+        """Official PSP refuge points (all of Poland) in the map's viewport. bbox = west,south,east,north.
+        Zoomed out (or too many points): grid clusters {lat, lon, n, n24}; zoomed in: the points themselves."""
+        conn = request.state.conn
+        try:
+            w, so, e, n = (float(x) for x in bbox.split(",")) if bbox else (-180.0, -90.0, 180.0, 90.0)
+        except ValueError:
+            return JSONResponse({"error": "bbox = west,south,east,north"}, status_code=400)
+        zoom = max(0, min(int(zoom), 20))
+        where, args = "lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?", (so, n, w, e)
+        total, n24 = conn.execute(f"SELECT COUNT(*), COALESCE(SUM(availability = 'Całodobowa'), 0) FROM shelters "
+                                  f"WHERE {where}", args).fetchone()
+        if zoom >= SHELTER_POINTS_ZOOM and total <= SHELTER_POINTS_MAX:
+            pts = rows(conn, f"SELECT id, lat, lon, address, availability FROM shelters WHERE {where}", args)
+            return {"mode": "points", "total": total, "open_24h": n24, "points": pts}
+        cell = 360.0 / (2 ** zoom) / 4                     # about 64 px at this zoom
+        cl = rows(conn, f"SELECT AVG(lat) AS lat, AVG(lon) AS lon, COUNT(*) AS n, "
+                        f"SUM(availability = 'Całodobowa') AS n24 FROM shelters WHERE {where} "
+                        f"GROUP BY CAST((lat + 90) / ? AS INTEGER), CAST((lon + 180) / ? AS INTEGER)", (*args, cell, cell))
+        return {"mode": "clusters", "total": total, "open_24h": n24, "clusters": cl}
 
     @app.post("/api/voice")
     def api_voice(request: Request, audio: UploadFile = File(...)):
@@ -702,9 +787,35 @@ def _routes(app: FastAPI) -> None:
         conn = request.state.conn
         last = row(conn, "SELECT value FROM settings WHERE key = 'state:autopilot_last'")
         return _render(request, "settings.html", {"chain": verify_log(conn), "autopilot_last": last["value"] if last else None,
+                                                  "test": getattr(app.state, "last_test", None),
                                                   "stt": speech.status(conn), "llm": ai_router.llm.status(),
                                                   "every": db.rule(conn, "autopilot_every_min"),
                                                   "preset": settings_tree._value(conn, "preset")})
+
+    @app.post("/settings/models-test")
+    def settings_models_test(request: Request):
+        """🩺 One tiny request per configured model and a ping per whisper.cpp server (what `make doctor` does), run
+        by THIS server process, so it also shows whether this process read .env."""
+        if (r := sup_only(request)):
+            return r
+        import httpx
+        from .. import config
+        conn = request.state.conn
+        llm.sync_cloud_switch(conn)
+        stt = []
+        for tier, label, _fn in speech.engines(db.rule(conn, "cloud_off") == 1):
+            if label.startswith("whisper.cpp "):
+                try:
+                    with httpx.Client(timeout=2.0) as c:
+                        ok = c.get(label.split(" ", 1)[1]).status_code < 500
+                except httpx.HTTPError:
+                    ok = False
+                stt.append({"engine": label, "result": "ok" if ok else "not reachable"})
+            else:
+                stt.append({"engine": label, "result": "key set" if os.environ.get("OPENROUTER_API_KEY") else "no key"})
+        app.state.last_test = {"at": _lt(clock.iso(clock.now()), "%H:%M:%S"), "models": llm.doctor(), "stt": stt,
+                               "env": list(config.loaded)}
+        return RedirectResponse("/settings#models", 303)
 
     @app.post("/settings/switch")
     async def settings_switch(request: Request):

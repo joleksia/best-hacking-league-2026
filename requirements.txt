@@ -1,12 +1,2 @@
-# Python 3.11+ (FastAPI 0.165 needs 3.11; tested on 3.11, 3.12 and 3.13). Versions pinned to the ones the test suite ran with.
-fastapi==0.165.2
-uvicorn==0.55.0
-jinja2==3.1.6
-python-multipart==0.0.34
-httpx==0.29.0
-fpdf2==2.9.0
-agent-client-protocol==1.1.0
-tzdata==2026.6
-segno==1.6.6
-# tests
-pytest==9.2.0
+# Łącznik v2: the dependencies live next to the code.
+-r v2/requirements.txt

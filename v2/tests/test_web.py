@@ -216,3 +216,90 @@ def test_assistant_conversation_belongs_to_the_person(env, monkeypatch):
     assert "ewa asks about water" in client.get("/assistant").text
     client.post("/assistant", data={"text": "and food?"})
     assert seen[-1][1]["content"] == "ewa asks about water"     # her follow-up comes with her own earlier question
+
+
+def test_floating_assistant_on_every_page_but_the_assistant(env):
+    client, _, ids = env
+    login(client, ids["ewa"])
+    for url in ["/", "/projects", f"/projects/{ids['incident']}", "/people", "/supplies", "/approvals", "/settings",
+                "/log", "/me"]:
+        page = client.get(url).text
+        assert 'id="qa-fab"' in page and "/static/quick_assistant.js" in page and "window.QA" in page, url
+    assert 'id="qa-fab"' not in client.get("/assistant").text        # the full page has its own chat
+    assert client.get("/static/quick_assistant.js").status_code == 200
+    assert client.get("/api/assistant").json() == {"messages": []}
+    login(client, ids["anna"])                                        # volunteers get it too
+    assert 'id="qa-fab"' in client.get("/me").text
+    client.cookies.clear()
+    assert 'id="qa-fab"' not in client.get("/login").text
+
+
+def test_floating_assistant_shares_the_conversation_and_shows_force(env, monkeypatch):
+    client, conn, ids = env
+    import json
+    from v2.ai import llm
+
+    def fake_chat(role, messages, **kw):
+        system = messages[0]["content"]
+        if "You are the interpreter" in system:
+            text = messages[-1]["content"]
+            out = ({"lang": "pl", "english": "delete Nysa", "kind": "goal", "recipe": "delete_incident",
+                    "args": {"incident_id": "Nysa"}} if "usuń" in text else
+                   {"lang": "pl", "english": "who is tired?", "kind": "question"})
+            return llm.Completion(json.dumps(out), [], "fake", 1)
+        if "lines" in system or messages[1]["content"].startswith("["):
+            return llm.Completion(json.dumps({"lines": json.loads(messages[1]["content"])}), [], "fake", 1)
+        return llm.Completion("Marta Nowak jest najbardziej zmęczona.", [], "fake", 1)
+
+    monkeypatch.setattr(llm, "chat", fake_chat)
+    monkeypatch.setattr(llm, "available", lambda role: True)
+    login(client, ids["ewa"])
+    assert client.post("/api/assistant", json={"text": ""}).status_code == 400
+    d = client.post("/api/assistant", json={"text": "kto jest zmęczony?"}).json()
+    assert d["kind"] == "question" and d["lines"] == ["Marta Nowak jest najbardziej zmęczona."]
+    assert d["model"] == "fake" and d["label"].startswith("odpowiedź")
+    assert "kto jest zmęczony?" in client.get("/assistant").text          # same conversation as the full page
+    d = client.post("/api/assistant", json={"text": "usuń projekt Nysa"}).json()
+    assert d["kind"] == "confirm" and d["recipe"] == "delete_incident" and d["args"]
+    assert conn.execute("SELECT COUNT(*) FROM incidents WHERE id = ?", (ids["incident"],)).fetchone()[0] == 1
+    client.post("/assistant/force", data={"recipe": d["recipe"], "args": json.dumps(d["args"])})
+    assert conn.execute("SELECT COUNT(*) FROM incidents WHERE id = ?", (ids["incident"],)).fetchone()[0] == 0
+    msgs = client.get("/api/assistant").json()["messages"]
+    assert [m["text"] for m in msgs][:2] == ["kto jest zmęczony?", "usuń projekt Nysa"]
+
+
+def test_floating_assistant_without_a_model(env, monkeypatch):
+    client, _, ids = env
+    from v2.ai import llm
+    monkeypatch.setattr(llm, "available", lambda role: False)
+    login(client, ids["ewa"])
+    d = client.post("/api/assistant", json={"text": "kto jest najbardziej zmęczony?"}).json()
+    assert d["kind"] == "no_model" and d["lines"]
+    d = client.post("/api/assistant", json={"text": "hej"}).json()          # a greeting needs no model
+    assert d["kind"] == "unclear" and "Cześć" in d["lines"][0]
+
+
+def test_settings_test_models_button(env, monkeypatch):
+    client, _, ids = env
+    from v2.ai import llm
+    monkeypatch.setattr(llm, "doctor", lambda: {"main": [{"model": "zai:glm-5.2", "result": "ok", "latency_ms": 640}],
+                                                "verifier": [{"model": "openrouter:qwen/qwen3.8-27b",
+                                                              "result": "missing API key or base URL"}]})
+    monkeypatch.setenv("STT_WHISPERCPP_URL", "http://127.0.0.1:9")          # nothing listens there
+    login(client, ids["ewa"])
+    page = client.get("/settings").text
+    assert 'action="/settings/models-test"' in page and "Testuj modele" in page
+    r = client.post("/settings/models-test", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/settings")
+    page = client.get("/settings").text
+    assert "Wynik testu" in page and "640 ms" in page and "missing API key or base URL" in page
+    assert "not reachable" in page and "NIE wczytał pliku .env" in page     # the tests never read .env
+    login(client, ids["anna"])
+    assert client.post("/settings/models-test", follow_redirects=False).headers["location"] == "/me"
+
+
+def test_floating_assistant_explains_an_old_server(env):
+    client, _, ids = env
+    login(client, ids["ewa"])
+    assert "make stop" in client.get("/").text                             # the label rides along in window.QA
+    assert "r.status === 404" in client.get("/static/quick_assistant.js").text

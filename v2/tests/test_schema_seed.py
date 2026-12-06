@@ -66,7 +66,7 @@ def test_tx_rolls_back(conn):
     assert one(conn, "SELECT COUNT(*) FROM log") == before
 
 
-def test_warsaw_psp_shelters_are_loaded_once(tmp_path):
+def test_warsaw_psp_shelters_are_loaded_once(tmp_path):   # conftest: the Warsaw file
     from v2 import db
     conn = db.connect(tmp_path / "s.db")
     n = conn.execute("SELECT COUNT(*) FROM shelters").fetchone()[0]
