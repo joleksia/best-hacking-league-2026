@@ -12,9 +12,6 @@ RUN python3 -m venv venv && pip install -r requirements.txt
 EXPOSE 8000
 VOLUME ["/app/data/"]
 
-# prepare 'lacznik'
-RUN python3 -m lacznik setup
-RUN python3 -m lacznik install-acp
-
 # run 'lacznik'
-CMD [ "sh", "-c", "python3 -m lacznik serve" ]
+ENTRYPOINT [ "python3", "-m", "lacznik" ]
+CMD [ "serve" ]
