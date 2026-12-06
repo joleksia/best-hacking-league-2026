@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}{{ _('nav_me') }}{% endblock %}
+{% block content %}
+<h1>{{ _('hello') }}, {{ p.name.split()[0] }}</h1>
+<div class="grid g2">
+  <div class="card">
+    <div class="card-head"><h2>{{ _('my_duty') }}</h2><span class="badge b-{{ {'on': 'green', 'off': 'closed', 'resting': 'amber'}[p.duty] }}">{{ _('duty_' ~ p.duty) }}</span></div>
+    {{ m.meter(p.fatigue) }}
+    <small class="muted">{{ p.fatigue.hours_24h }} h / 24 h · {{ p.fatigue.continuous_h }} h {{ _('non_stop') }}{% if p.duty == 'resting' and p.resting_until %} · {{ _('resting_until') }} {{ p.resting_until|lt('%H:%M') }}{% endif %}</small>
+    <div class="btns" style="margin-top:.7rem">
+      {% if p.duty == 'on' %}
+      <form method="post" action="/do/release" class="inline"><input type="hidden" name="next" value="/me"><input type="hidden" name="person_ids" value="{{ p.id }}"><button class="btn warn big">⏹ {{ _('end_shift') }}</button></form>
+      {% else %}
+      <form method="post" action="/do/person_set_duty" class="inline"><input type="hidden" name="next" value="/me"><input type="hidden" name="person_id" value="{{ p.id }}"><input type="hidden" name="duty" value="on"><button class="btn ok big">▶ {{ _('start_shift') }}</button></form>
+      {% endif %}
+    </div>
+    <h3>{{ _('how_tired') }}</h3>
+    <form method="post" action="/do/person_report_tired" class="tired"><input type="hidden" name="next" value="/me"><input type="hidden" name="person_id" value="{{ p.id }}">
+      {% for l in range(1, 6) %}<button name="level" value="{{ l }}" class="btn sec{{ ' on' if p.self_tired == l }}" title="{{ _('tired_' ~ l) }}">{{ l }}</button>{% endfor %}
+    </form>
+    <small class="muted">1 = {{ _('tired_1') }} · 5 = {{ _('tired_5') }}</small>
+    <form method="post" action="/me/report" style="margin-top:.8rem" onsubmit="return confirm('{{ _('injured_confirm') }}')"><input type="hidden" name="kind" value="injured"><button class="btn danger">✚ {{ _('injured') }}</button></form>
+  </div>
+  <div class="card">
+    <h2>{{ _('my_task') }}</h2>
+    {% if task %}
+    <div class="big-task">{{ task.title }}</div>
+    <dl class="kv">
+      <dt>{{ _('project') }}</dt><dd>{{ task.incident }}</dd>
+      <dt>{{ _('place') }}</dt><dd>{{ task.place or '—' }}</dd>
+      <dt>{{ _('type') }}</dt><dd>{{ _('tt_' ~ task.type) }}</dd>
+      <dt>{{ _('time_frame') }}</dt><dd>{{ (_('until') ~ ' ' ~ task.expected_end|lt) if task.expected_end else _('no_estimate') }}</dd>
+      <dt>{{ _('team') }}</dt><dd>{% for a in task.team %}{{ a.name }}{% if a.is_lead %} ★{% endif %}{{ ', ' if not loop.last }}{% endfor %}</dd>
+    </dl>
+    {% if task.lead %}<form method="post" action="/do/complete_task" style="margin-top:.6rem"><input type="hidden" name="next" value="/me"><input type="hidden" name="task_id" value="{{ task.id }}"><button class="btn ok">✓ {{ _('task_finished') }}</button></form>{% endif %}
+    {% else %}<div class="empty">{{ _('no_task') }}</div>{% endif %}
+  </div>
+  <form method="post" action="/me/report" class="card stack"><input type="hidden" name="kind" value="victim">
+    <h2>{{ _('report_victim') }}</h2>
+    <div class="fields">
+      <label>{{ _('status') }}<select name="status">{% for s in ['injured', 'hospitalized', 'missing', 'found'] %}<option value="{{ s }}">{{ _('v_' ~ s) }}</option>{% endfor %}</select></label>
+      <label>{{ _('count') }}<input name="count" type="number" min="1" value="1"></label>
+    </div>
+    <label>{{ _('name_optional') }}<input name="name"></label>
+    <label>{{ _('note') }}<input name="note"></label>
+    <div><button class="btn"{{ ' disabled' if not incident }}>{{ _('send') }}</button></div>
+  </form>
+  <form method="post" action="/me/report" class="card stack"><input type="hidden" name="kind" value="stock">
+    <h2>{{ _('request_stock') }}</h2>
+    <div class="fields"><label>{{ _('item') }}<input name="item" required></label><label>{{ _('qty') }}<input name="qty" type="number" min="1" required></label></div>
+    <label>{{ _('place') }}<input name="place" list="places"></label>
+    <div><button class="btn">{{ _('send') }}</button></div>
+    <datalist id="places">{% for pl in places %}<option value="{{ pl.name }}">{% endfor %}</datalist>
+  </form>
+  <form method="post" action="/me/report" class="card stack span2"><input type="hidden" name="kind" value="text">
+    <h2>{{ _('free_report') }}</h2>
+    <textarea id="me-text" name="text" rows="3" required placeholder="{{ _('free_report_hint') }}"></textarea>
+    <div class="row"><button type="button" class="btn sec mic" data-mic="me-text" title="{{ _('voice_mic') }}" aria-label="{{ _('voice_mic') }}">🎤 {{ _('voice_mic') }}</button>
+      <button class="btn"{{ ' disabled' if not incident }}>{{ _('send') }}</button><small class="mic-hint muted"></small></div>
+  </form>
+</div>
+{% endblock %}

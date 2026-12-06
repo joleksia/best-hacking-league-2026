@@ -154,14 +154,17 @@ class Loop(threading.Thread):
     def run(self) -> None:
         self.stop_event.wait(15)  # let the server start first
         while not self.stop_event.is_set():
+            conn = None
             try:
                 conn = db.connect()
                 if db.get_setting(conn, "autopilot", "on") == "on":
                     cycle(conn)
                     db.backup(conn, "auto") if _backup_due(conn) else None
-                conn.close()
             except Exception:
                 log.exception("autopilot cycle failed")
+            finally:
+                if conn is not None:
+                    conn.close()
             self.stop_event.wait(self.interval)
 
 

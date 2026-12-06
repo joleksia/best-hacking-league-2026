@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}{{ _('nav_supplies') }}{% endblock %}
+{% set here = request.url.path %}
+{% block content %}
+<h1>{{ _('nav_supplies') }}</h1>
+<div class="card table-wrap" style="margin-bottom:1rem">
+  <table class="stock">
+    <tr><th>{{ _('item') }}</th>{% for pl in places %}<th class="num">{{ pl.name }}<br><small>{{ _('pk_' ~ pl.kind) if pl.kind in ['warehouse', 'shelter'] else pl.kind }}</small></th>{% endfor %}</tr>
+    {% for it in items %}
+    <tr><td><b>{{ it.name }}</b><br><small>{{ it.unit }} · min {{ it.min_level|n }}</small></td>
+      {% for pl in places %}{% set q = qty.get((it.id, pl.id)) %}
+      <td class="num{{ ' low' if q is not none and q < it.min_level }}">{{ q|n if q is not none else '·' }}</td>{% endfor %}</tr>
+    {% endfor %}
+  </table>
+</div>
+{% if user %}
+<div class="grid g3">
+  <form method="post" action="/do/change_stock" class="card stack">{% if not is_supervisor %}<p class="muted">{{ _('only_supervisors') }}</p>{% endif %}
+    <input type="hidden" name="next" value="{{ here }}">
+    <h2>{{ _('stock_change') }}</h2>
+    <label>{{ _('item') }}<input name="item" list="items" required></label>
+    <label>{{ _('qty_signed') }}<input name="qty" type="number" step="any" required></label>
+    <label>{{ _('place') }}<input name="place" list="places" required></label>
+    <label>{{ _('reason') }}<input name="reason"></label>
+    <div><button class="btn"{{ ' disabled' if not is_supervisor }}>{{ _('save') }}</button></div>
+  </form>
+  <form method="post" action="/do/transfer_stock" class="card stack">
+    <input type="hidden" name="next" value="{{ here }}">
+    <h2>{{ _('stock_transfer') }}</h2>
+    <label>{{ _('item') }}<input name="item" list="items" required></label>
+    <label>{{ _('qty') }}<input name="qty" type="number" step="any" min="0" required></label>
+    <div class="fields"><label>{{ _('from') }}<input name="from_place" list="places" required></label><label>{{ _('to') }}<input name="to_place" list="places" required></label></div>
+    <label>{{ _('project') }}<select name="incident_id"><option value="">—</option>{% for i in incidents %}<option value="{{ i.id }}">{{ i.name }}</option>{% endfor %}</select></label>
+    <div><button class="btn"{{ ' disabled' if not is_supervisor }}>{{ _('save') }}</button></div>
+  </form>
+  <div class="card">
+    <h2>{{ _('assets') }}</h2>
+    <table>{% for a in assets %}<tr><td>{{ a.name }}<br><small>{{ a.kind }} · {{ a.place or '—' }}</small></td><td><span class="badge b-{{ 'red' if a.status == 'broken' else ('info' if a.status == 'in use' else 'green') }}">{{ a.status }}</span>{% if a.note %}<br><small>{{ a.note }}</small>{% endif %}</td></tr>{% endfor %}</table>
+    {% if is_supervisor %}<details style="margin-top:.5rem"><summary>{{ _('asset_update') }}</summary>
+      <form method="post" action="/do/asset_upsert" class="stack" style="margin-top:.4rem"><input type="hidden" name="next" value="{{ here }}">
+        <label>{{ _('name') }}<input name="name" required list="assets"></label>
+        <div class="fields"><label>{{ _('type') }}<input name="kind" value="other"></label><label>{{ _('status') }}<select name="status"><option>ok</option><option>in use</option><option>broken</option></select></label></div>
+        <label>{{ _('note') }}<input name="note"></label>
+        <div><button class="btn sm">{{ _('save') }}</button></div></form></details>{% endif %}
+  </div>
+</div>
+<datalist id="items">{% for it in items %}<option value="{{ it.name }}">{% endfor %}</datalist>
+<datalist id="places">{% for pl in places %}<option value="{{ pl.name }}">{% endfor %}</datalist>
+<datalist id="assets">{% for a in assets %}<option value="{{ a.name }}">{% endfor %}</datalist>
+{% endif %}
+{% endblock %}

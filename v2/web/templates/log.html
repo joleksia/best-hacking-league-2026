@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{{ _('nav_log') }}{% endblock %}
+{% block content %}
+<div class="dash-head"><h1>{{ _('nav_log') }}</h1>
+  <form method="get" class="inline"><select name="project" onchange="this.form.submit()"><option value="">{{ _('dash_all_projects') }}</option>{% for i in incidents %}<option value="{{ i.id }}" {{ 'selected' if project == i.id|string }}>{{ i.name }}</option>{% endfor %}</select></form></div>
+<p>{{ _('chain') }}: {% if chain.ok %}<span class="integrity-ok">✓ {{ _('chain_ok', n=chain.checked) }}</span>{% else %}<b style="color:var(--red)">✗ {{ _('chain_bad', id=chain.first_bad_id) }}</b>{% endif %}</p>
+<div class="card table-wrap">
+  <table>
+    <tr><th>#</th><th>{{ _('time') }}</th><th>{{ _('who') }}</th><th>{{ _('what') }}</th><th>hash</th></tr>
+    {% for e in entries %}<tr><td>{{ e.id }}</td><td><small>{{ e.ts|lt }}</small></td><td><small>{{ e.actor }}</small><br><span class="badge">{{ e.kind }}</span></td><td>{{ e.text }}{% if e.voice %}<br><audio controls preload="none" src="/voice/{{ e.voice }}"></audio>{% endif %}</td><td class="hash" title="{{ e.hash }}">{{ e.hash[:10] }}</td></tr>{% endfor %}
+  </table>
+  {% if entries|length == 100 %}<a class="btn sec sm" style="margin-top:.6rem" href="/log?project={{ project }}&before={{ entries[-1].id }}">{{ _('older') }} →</a>{% endif %}
+</div>
+{% endblock %}

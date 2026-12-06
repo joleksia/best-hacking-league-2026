@@ -3,3 +3,9 @@
 .git
 data/
 *.db
+.idea/
+__pycache__/
+study/
+docs/HANDOFF_PROMPT.md
+tests/
+raport-projekt-*

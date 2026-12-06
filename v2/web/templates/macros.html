@@ -1,0 +1,51 @@
+{% set ICONS = {
+  'dash': '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
+  'ai': '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/>',
+  'me': '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>',
+  'proj': '<path d="M5 21V4h11l-1.5 4L16 12H5"/>',
+  'box': '<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>',
+  'people': '<circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-5.5 7-5.5s7 2 7 5.5"/><path d="M16 4.5a3.5 3.5 0 010 7M18 14.8c2.4.6 4 2.3 4 5.2"/>',
+  'tree': '<rect x="9" y="2" width="6" height="5" rx="1"/><rect x="2" y="17" width="6" height="5" rx="1"/><rect x="16" y="17" width="6" height="5" rx="1"/><path d="M12 7v5M5 17v-5h14v5"/>',
+  'check': '<circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/>',
+  'gear': '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
+  'log': '<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>',
+  'chev': '<path d="M15 6l-6 6 6 6"/>',
+  'menu': '<path d="M3 6h18M3 12h18M3 18h18"/>'
+} %}
+{% macro ic(n) %}<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">{{ ICONS[n]|safe }}</svg>{% endmacro %}
+
+{% macro meter(f) -%}
+<div class="row" style="gap:.4rem;flex-wrap:nowrap" title="{{ f.hours_24h }} h / 24 h · {{ f.continuous_h }} h non-stop{% if f.self %} · self {{ f.self }}/5{% endif %}"><div class="meter {{ f.color }}" style="flex:1"><span style="width:{{ [f.pct, 100]|min }}%"></span></div><span class="score" style="font-size:.8rem">{{ f.pct }}%</span></div>
+{%- endmacro %}
+
+{% macro approval(a, _, next='') -%}
+<div class="proposal {{ a.status }}">
+  <div class="row between"><span class="sum">{{ a.summary }}</span>
+    <span class="row"><span class="badge">{{ _('kind_' ~ a.kind) }}</span>{% if a.kind == 'action' %}<span class="badge b-{{ 'red' if a.risk == 'high' else ('amber' if a.risk == 'medium' else 'green') }}">{{ _('risk') }}: {{ _('risk_' ~ a.risk) }}</span>{% endif %}{% if a.status != 'pending' %}<span class="badge b-{{ a.status }}">{{ _('ap_' ~ a.status) }}</span>{% endif %}</span></div>
+  {% if a.kind == 'plan' %}<ol class="small-list">{% for st in a.args_obj.steps %}<li><b>{{ st.recipe|replace('_', ' ') }}</b> {{ st.args|tojson }}<br><small>{{ st.why }}</small></li>{% endfor %}</ol>
+  <div class="muted" style="font-size:.78rem">{{ (_('plan_verified_by') ~ ' ' ~ a.args_obj.verified_by) if a.args_obj.verified_by else _('plan_not_verified') }}</div>
+  {% if a.args_obj.objections %}<div class="objections"><b>{{ _('plan_objections') }}:</b><ul class="small-list">{% for o in a.args_obj.objections %}<li>{{ o }}</li>{% endfor %}</ul></div>{% endif %}{% endif %}
+  {% if a.kind == 'completion' and a.args_obj['items'] %}<ul class="small-list">{% for l in a.args_obj['items'] %}<li>{{ l }}</li>{% endfor %}</ul>{% endif %}
+  <div class="muted" style="font-size:.75rem">{{ a.created_at|lt }}{% if a.decided_by_name %} · {{ _('decided_by') }} {{ a.decided_by_name }}{% endif %}{% if a.result_obj and a.result_obj.error %} · <span style="color:var(--red)">{{ a.result_obj.error }}</span>{% endif %}</div>
+  {% if a.status == 'pending' %}
+  <div class="btns" style="margin-top:.4rem">
+    {% if a.kind == 'task_check' %}
+    <form method="post" action="/approvals/{{ a.id }}" class="inline"><input type="hidden" name="next" value="{{ next }}"><input type="hidden" name="approve" value="1"><input type="hidden" name="finished" value="1"><button class="btn ok sm">✓ {{ _('btn_finished') }}</button></form>
+    <form method="post" action="/approvals/{{ a.id }}" class="inline row" style="gap:.3rem"><input type="hidden" name="next" value="{{ next }}"><input type="hidden" name="approve" value="1"><input name="extend_h" type="number" min="0.5" step="0.5" value="2" style="width:4.5rem" aria-label="{{ _('hours') }}"><button class="btn sec sm">⏱ {{ _('btn_extend') }}</button></form>
+    {% else %}
+    <form method="post" action="/approvals/{{ a.id }}" class="inline"><input type="hidden" name="next" value="{{ next }}"><input type="hidden" name="approve" value="1"><button class="btn ok sm">✓ {{ _('btn_approve') if a.recipe else _('btn_ack') }}</button></form>
+    {% endif %}
+    <form method="post" action="/approvals/{{ a.id }}" class="inline"><input type="hidden" name="next" value="{{ next }}"><input type="hidden" name="approve" value="0"><button class="btn danger sm">✗ {{ _('btn_reject') }}</button></form>
+  </div>
+  {% endif %}
+</div>
+{%- endmacro %}
+
+{% macro alerts(list, _) -%}
+{% if list %}<ul class="alerts">{% for a in list %}<li class="{{ a.level }}"><span class="tag">{{ _('lvl_' ~ a.level) }}</span>{{ a.text }} <small>{{ a.created_at|lt('%H:%M') }}</small></li>{% endfor %}</ul>
+{% else %}<div class="empty">{{ _('no_alerts') }}</div>{% endif %}
+{%- endmacro %}
+
+{% macro logrow(e) -%}
+<div class="logrow"><span class="badge">#{{ e.id }}</span> <small>{{ e.ts|lt }} · {{ e.actor }} · {{ e.kind }}</small><br>{{ e.text[:220] }}</div>
+{%- endmacro %}

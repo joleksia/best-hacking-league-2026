@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}{{ p.name }}{% endblock %}
+{% set here = request.url.path %}
+{% block content %}
+<h1>{{ p.name }} <span class="badge b-{{ {'on': 'green', 'off': 'closed', 'resting': 'amber'}[p.duty] }}">{{ _('duty_' ~ p.duty) }}</span></h1>
+<div class="grid g2">
+  <div class="card">
+    <dl class="kv">
+      <dt>{{ _('role') }}</dt><dd>{{ _('role_' ~ p.role) }}</dd>
+      <dt>{{ _('phone') }}</dt><dd>{{ p.phone or '—' }}</dd>
+      <dt>{{ _('languages') }}</dt><dd>{{ p.languages }}</dd>
+      <dt>{{ _('skills') }}</dt><dd>{{ p.skills or '—' }}</dd>
+      <dt>{{ _('task') }}</dt><dd>{{ p.task_title or '—' }}</dd>
+      {% if p.duty == 'resting' %}<dt>{{ _('resting_until') }}</dt><dd>{{ p.resting_until|lt }}</dd>{% endif %}
+      <dt>{{ _('fatigue') }}</dt><dd>{{ m.meter(p.fatigue) }}<small>{{ p.fatigue.hours_24h }} h / 24 h · {{ p.fatigue.continuous_h }} h {{ _('non_stop') }}{% if p.fatigue.self %} · {{ _('self_report') }} {{ p.fatigue.self }}/5{% endif %}</small></dd>
+    </dl>
+    {% if missing %}<div class="sensitive" style="margin-top:.6rem">{{ _('missing_info') }}: {{ missing|map(attribute='field')|join(', ') }}</div>{% endif %}
+  </div>
+  <div class="card stack">
+    <h2>{{ _('actions') }}</h2>
+    <form method="post" action="/do/assign_to_task" class="row" style="gap:.3rem"><input type="hidden" name="next" value="{{ here }}"><input type="hidden" name="person_id" value="{{ p.id }}">
+      <select name="task_id" style="flex:1">{% for t in open_tasks %}<option value="{{ t.id }}">{{ t.incident }} · {{ t.title }}</option>{% endfor %}</select><button class="btn sm">{{ _('assign') }}</button></form>
+    <div class="btns">
+      {% if p.task_id %}<form method="post" action="/do/replace" class="inline"><input type="hidden" name="next" value="{{ here }}"><input type="hidden" name="person_out" value="{{ p.id }}"><button class="btn sec sm">⇄ {{ _('replace') }}</button></form>{% endif %}
+      {% if p.duty == 'on' %}<form method="post" action="/do/release" class="inline"><input type="hidden" name="next" value="{{ here }}"><input type="hidden" name="person_ids" value="{{ p.id }}"><button class="btn warn sm">⏏ {{ _('release') }}</button></form>
+      {% else %}<form method="post" action="/do/person_set_duty" class="inline"><input type="hidden" name="next" value="{{ here }}"><input type="hidden" name="person_id" value="{{ p.id }}"><input type="hidden" name="duty" value="on"><button class="btn ok sm">{{ _('start_shift') }}</button></form>{% endif %}
+    </div>
+    <form method="post" action="/do/person_set_skills" class="stack"><input type="hidden" name="next" value="{{ here }}"><input type="hidden" name="person_id" value="{{ p.id }}">
+      <label>{{ _('skills') }}<input name="skills" placeholder="first aid:2, driver"></label>
+      <label>{{ _('languages') }}<input name="languages" placeholder="{{ p.languages }}"></label>
+      <div><button class="btn sm sec">{{ _('save') }}</button></div></form>
+  </div>
+  <div class="card"><h2>{{ _('duty_history') }}</h2>
+    <table>{% for d in duty %}<tr><td>{{ d.started|lt }}</td><td>{{ d.ended|lt if d.ended else _('now') }}</td></tr>{% endfor %}</table></div>
+  <div class="card"><h2>{{ _('nav_log') }}</h2>{% for e in entries %}{{ m.logrow(e) }}{% endfor %}</div>
+</div>
+{% endblock %}

@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}{{ _('nav_dashboard') }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/leaflet/leaflet.css">{% endblock %}
+{% block content %}
+<div class="dash-head">
+  <div>
+    <details class="psw" id="psw">
+      <summary title="{{ _('dash_choose_project') }}"><h1>{{ current.name if current else _('dash_all_projects') }}</h1><span class="caret">▾</span></summary>
+      <div class="psw-menu">
+        <div class="hint">{{ _('dash_choose_project') }}</div>
+        <a href="/" class="{{ 'on' if not current }}"><span>{{ _('dash_all_projects') }}</span><span class="badge">{{ active|length }}</span></a>
+        {% for p in active %}<a href="/?project={{ p.id }}" class="{{ 'on' if current and current.id == p.id }}"><span>{{ p.name }}</span><span class="muted" style="font-size:.8rem">{{ p.location or '' }}</span></a>{% endfor %}
+      </div>
+    </details>
+    <div class="muted" style="font-size:.88rem;margin-top:.2rem">{% if current %}{{ current.location or '' }} · {{ _('started') }} {{ current.started_at|lt }} · {{ _('lead') }}: {{ current.lead_name or '—' }}{% else %}{{ active|length }} {{ _('dash_active_projects')|lower }}{% endif %} · {{ _('mode_' ~ autonomy) }}{% if autopilot_last %} · {{ _('autopilot_last') }} {{ autopilot_last|lt('%H:%M') }}{% endif %}</div>
+  </div>
+  <div class="btns">{% if current %}<a class="btn sec" href="/projects/{{ current.id }}">{{ _('open') }} →</a>{% endif %}</div>
+</div>
+
+<form method="post" action="/assistant" class="quickbar card"><span aria-hidden="true">✦</span><input id="qb-text" name="text" required placeholder="{{ _('assistant_placeholder') }}" aria-label="{{ _('nav_assistant') }}"><button type="button" class="btn sm sec mic" data-mic="qb-text" title="{{ _('voice_mic') }}" aria-label="{{ _('voice_mic') }}">🎤</button><button class="btn sm">{{ _('send') }}</button><small class="mic-hint muted"></small></form>
+<div class="dash">
+  <div class="card a-proj">
+    <div class="card-head"><h2>{{ _('dash_active_projects') }}</h2><a href="/projects">{{ _('see_all') }}</a></div>
+    <div class="stat-row">
+      <div class="stat"><div class="v">{{ counts.open_tasks }}</div><div class="l">{{ _('open_tasks') }}</div></div>
+      <div class="stat"><div class="v">{{ counts.missing }}</div><div class="l">{{ _('v_missing') }}</div></div>
+      <div class="stat"><div class="v">{{ shown|length }}</div><div class="l">{{ _('nav_projects') }}</div></div>
+    </div>
+    <div class="plist">
+      {% for p in shown %}
+      <a class="prow" href="{{ '/projects/' ~ p.id if current else '/?project=' ~ p.id }}"><b>{{ p.name }}</b>{% if p.status != 'active' %} <span class="badge">{{ _('st_' ~ p.status) }}</span>{% endif %}
+        <div class="meta">{{ _('type_' ~ p.type) }} · {{ p.open_tasks }} {{ _('open_tasks')|lower }} · {{ p.working }} {{ _('working')|lower }}{% if p.alerts %} · <span style="color:var(--red)">{{ p.alerts }} {{ _('alerts')|lower }}</span>{% endif %}</div></a>
+      {% else %}<div class="empty">{{ _('dash_no_active') }}</div>{% endfor %}
+    </div>
+  </div>
+
+  <div class="card a-ppl">
+    <div class="card-head"><h2>{{ _('dash_people') }}</h2><a href="/people">{{ _('see_all') }}</a></div>
+    <div class="stat-row">
+      <div class="stat"><div class="v">{{ counts.on_duty }}</div><div class="l">{{ _('on_duty') }}</div></div>
+      <div class="stat"><div class="v">{{ counts.free }}</div><div class="l">{{ _('available') }}</div></div>
+      <div class="stat"><div class="v">{{ counts.people }}</div><div class="l">{{ _('total') }}</div></div>
+    </div>
+    <h3 style="margin:.2rem 0 .3rem">{{ _('dash_most_tired') }}</h3>
+    <table>
+      {% for p in tired %}
+      <tr><td><a href="/people/{{ p.id }}">{{ p.name }}</a><br><small>{{ p.task_title or '—' }}</small></td><td style="width:42%">{{ m.meter(p.fatigue) }}</td></tr>
+      {% else %}<tr><td class="empty">{{ _('nobody_on_duty') }}</td></tr>{% endfor %}
+    </table>
+  </div>
+
+  <div class="card a-appr">
+    <div class="card-head"><h2>{{ _('nav_approvals') }}</h2><a href="/approvals">{{ _('see_all') }}</a></div>
+    {% for a in pending %}{{ m.approval(a, _, request.url.path ~ ('?' ~ request.url.query if request.url.query else '')) }}{% else %}<div class="empty">{{ _('no_pending') }}</div>{% endfor %}
+  </div>
+
+  <div class="card a-map">
+    <div class="card-head"><h2>{{ _('dash_active_map') }}</h2></div>
+    {% if points %}<div id="dmap"></div>{% else %}<div class="empty">{{ _('dash_no_points') }}</div>{% endif %}
+  </div>
+</div>
+
+<div class="grid g2 dash-bottom">
+  <div class="card">
+    <div class="card-head"><h2>{{ _('alerts') }}</h2><span class="muted">{{ alerts|length }}</span></div>
+    {{ m.alerts(alerts, _) }}
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>{{ _('recent_log') }}</h2><a href="/log">{{ _('see_all') }}</a></div>
+    {% for e in recent %}{{ m.logrow(e) }}{% endfor %}
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+{% if points %}
+<script src="/static/leaflet/leaflet.js"></script>
+<script>
+(function () {
+  const pts = {{ points|tojson }};
+  const map = L.map('dmap', { scrollWheelZoom: false });
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(map);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const color = { incident: '#c62828', shelter: '#1f5fbf', warehouse: '#e8a317' };
+  const marks = pts.map(p => L.circleMarker([p.lat, p.lon], { radius: p.kind === 'incident' ? 11 : 8, weight: 2, color: '#fff',
+      fillColor: color[p.kind] || '#6b7a90', fillOpacity: .95 })
+    .bindPopup('<b>' + esc(p.name) + '</b><br>' + esc(p.sub) + (p.kind === 'incident' ? '<br><a href="/projects/' + p.id + '">→</a>' : ''))
+    .addTo(map));
+  map.fitBounds(L.featureGroup(marks).getBounds().pad(0.3), { maxZoom: 13 });
+})();
+</script>
+{% endif %}
+<script>document.addEventListener('click', e => { const d = document.getElementById('psw'); if (d && d.open && !d.contains(e.target)) d.open = false; });</script>
+{% endblock %}

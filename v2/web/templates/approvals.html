@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}{{ _('nav_approvals') }}{% endblock %}
+{% block content %}
+<h1>{{ _('nav_approvals') }}</h1>
+<p class="muted">{{ _('approvals_hint_' ~ autonomy) }}</p>
+<div class="grid g2">
+  <div class="card"><div class="card-head"><h2>{{ _('waiting') }}</h2><span class="muted">{{ pending|length }}</span></div>
+    {% for a in pending %}{{ m.approval(a, _, '/approvals') }}{% else %}<div class="empty">{{ _('no_pending') }}</div>{% endfor %}</div>
+  <div class="card"><div class="card-head"><h2>{{ _('decided') }}</h2></div>
+    {% for a in done %}{{ m.approval(a, _) }}{% else %}<div class="empty">—</div>{% endfor %}</div>
+</div>
+{% endblock %}

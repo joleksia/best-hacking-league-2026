@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}{{ _('big_change') }}{% endblock %}
+{% block content %}
+<div class="card confirm">
+  <h1>⚠ {{ _('big_change') }}</h1>
+  <p class="big-msg">{{ message }}</p>
+  <p class="muted">{{ _('big_change_hint') }}</p>
+  <div class="btns">
+    <a class="btn sec" href="{{ back }}">{{ _('cancel') }}</a>
+    <form method="post" action="{{ action }}" class="inline">
+      {% for k, v in fields %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+      <input type="hidden" name="force" value="1">
+      <button class="btn danger">{{ _('btn_force') }}</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

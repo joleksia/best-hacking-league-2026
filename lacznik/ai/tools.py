@@ -7,7 +7,9 @@ Write tools never run immediately: a call becomes a *proposal* which goes throug
   3. the autonomy policy (auto-execute or wait for a human).
 
 Design rule: agents plan, assign and notify. Physical facts (stock moved, fuel added,
-someone checked out) are recorded by humans, so there is no AI tool for them.
+someone checked in or out) are never decided by the AI: the tools that record them
+(tools_admin.py, `on_behalf=True`) run only when a human supervisor states the fact in the
+chat, the IDE or MCP, and never from the autopilot.
 Person data given to models is redacted: no phone, address, blood type or allergies.
 """
 from __future__ import annotations

@@ -333,6 +333,9 @@ data/backups/
 data/reports/
 data/voice/
 data/shelters/punkty_schronienia.csv
+# reports downloaded from the app (generated output)
+raport-projekt-*.pdf
+raport-projekt-*-csv.zip
 .pytest_cache/
 
 # macOS Finder metadata

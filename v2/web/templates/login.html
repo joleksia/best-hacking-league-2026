@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}{{ _('login') }}{% endblock %}
+{% block content %}
+<div class="login card">
+  <div class="brand"><span class="dot"></span>Łącznik</div>
+  <p class="muted">{{ _('login_hint') }}</p>
+  <form method="post" action="/login" class="stack">
+    <label>{{ _('person') }}<select name="person_id" required>
+      {% for p in people %}<option value="{{ p.id }}">{{ p.name }} · {{ _('role_' ~ p.role) }}</option>{% endfor %}
+    </select></label>
+    <label>PIN<input name="pin" type="password" inputmode="numeric" autocomplete="current-password" required></label>
+    <button class="btn big">{{ _('login') }}</button>
+  </form>
+  <form method="post" action="/lang" class="inline" style="margin-top:.8rem">
+    {% for code, name in LANGS.items() %}<button name="lang" value="{{ code }}" class="linkbtn{{ ' on' if code == lang }}">{{ name }}</button> {% endfor %}
+  </form>
+</div>
+{% endblock %}
