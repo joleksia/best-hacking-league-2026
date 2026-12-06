@@ -188,3 +188,31 @@ def test_assistant_page_and_force_button(env, monkeypatch):
     args = re.search(r'name="args" value="([^"]+)"', r.text).group(1).replace("&#34;", '"').replace("&quot;", '"')
     r = client.post("/assistant/force", data={"recipe": "delete_incident", "args": args})
     assert conn.execute("SELECT COUNT(*) FROM incidents WHERE id = ?", (ids["incident"],)).fetchone()[0] == 0
+
+
+def test_assistant_conversation_belongs_to_the_person(env, monkeypatch):
+    """Each person has their own conversation: it survives logging out and back in, and another supervisor
+    does not see it (facts are shared through the database, not through someone else's chat)."""
+    client, conn, ids = env
+    import json
+    from v2.ai import llm
+    seen = []
+
+    def fake_chat(role, messages, **kw):
+        seen.append(messages)
+        if "You are the interpreter" in messages[0]["content"]:
+            return llm.Completion(json.dumps({"lang": "en", "english": "q", "kind": "question"}), [], "fake", 1)
+        return llm.Completion("Answer for you.", [], "fake", 1)
+
+    monkeypatch.setattr(llm, "chat", fake_chat)
+    monkeypatch.setattr(llm, "available", lambda role: True)
+    login(client, ids["ewa"])
+    client.post("/assistant", data={"text": "ewa asks about water"})
+    login(client, ids["tomasz"])
+    assert "ewa asks about water" not in client.get("/assistant").text
+    client.post("/assistant", data={"text": "tomasz asks"})
+    assert len(seen[-1]) == 2                                   # Tomasz's model call carries none of Ewa's chat
+    login(client, ids["ewa"])
+    assert "ewa asks about water" in client.get("/assistant").text
+    client.post("/assistant", data={"text": "and food?"})
+    assert seen[-1][1]["content"] == "ewa asks about water"     # her follow-up comes with her own earlier question

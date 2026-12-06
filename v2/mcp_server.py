@@ -95,7 +95,7 @@ def call(conn, name: str, args: dict) -> tuple[str, bool]:
         res = router.handle(conn, actor, str(args.get("message") or ""), "en")
         return "\n".join(res.get("lines") or [res.get("kind", "")]), res.get("kind") in ("error", "no_model")
     if name == "state":
-        return router.state(conn), False
+        return router.state(conn, actor), False
     if name not in REGISTRY or REGISTRY[name].kind == "read":
         return f"unknown tool {name}", True
     force = bool(args.pop("force", False))

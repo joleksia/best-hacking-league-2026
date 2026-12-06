@@ -98,7 +98,7 @@ def _verify(goal: str, state: str, steps: list[dict], results: list[dict]) -> di
 
 def plan(conn: sqlite3.Connection, actor: dict, text: str, goal: str, lang: str) -> dict:
     """Plan, dry-run, verify, revise; then run or queue. Returns {kind, lines, approval_id?, steps, objections}."""
-    state = router.state(conn)
+    state = router.state(conn, actor)
     revision = ""
     steps: list[dict] = []
     results: list[dict] = []

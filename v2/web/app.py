@@ -92,7 +92,6 @@ def _autopilot_loop(path: Path, stop: threading.Event) -> None:
 
 # ---------------------------------------------------------------- templates
 templates = Jinja2Templates(directory=str(HERE / "templates"))
-_HISTORY: dict[str, list[dict]] = {}          # assistant exchanges per session, kept in memory (last 12)
 
 
 def _lt(value: str | None, fmt: str = "%d.%m %H:%M") -> str:
@@ -299,6 +298,8 @@ def _log_view(conn, entries: list[dict]) -> list[dict]:
 
 # ---------------------------------------------------------------- routes
 def _routes(app: FastAPI) -> None:
+    _HISTORY: dict[int, list[dict]] = {}   # assistant exchanges per PERSON (survives re-login, not a restart), last 12
+
     @app.middleware("http")
     async def per_request(request: Request, call_next):
         if request.url.path.startswith("/static"):
@@ -623,7 +624,7 @@ def _routes(app: FastAPI) -> None:
     @app.get("/assistant", response_class=HTMLResponse)
     def assistant_page(request: Request):
         conn = request.state.conn
-        return _render(request, "assistant.html", {"history": _HISTORY.get(request.cookies.get(COOKIE), []),
+        return _render(request, "assistant.html", {"history": _HISTORY.get(request.state.user["id"], []),
                                                    "ready": ai_router.model_ready(conn)})
 
     @app.post("/assistant")
@@ -632,7 +633,7 @@ def _routes(app: FastAPI) -> None:
         form = await request.form()
         text = (form.get("text") or "").strip()[:2000]
         if text:
-            out = ai_router.handle(conn, user, text, _lang(request))
+            out = ai_router.handle(conn, user, text, _lang(request), history=_HISTORY.get(user["id"], []))
             _remember(request, {"text": text, **out})
         return RedirectResponse("/assistant", 303)
 
@@ -688,11 +689,10 @@ def _routes(app: FastAPI) -> None:
         return FileResponse(path, media_type=speech.AUDIO_TYPES.get(path.suffix.lstrip("."), "audio/wav"))
 
     def _remember(request: Request, entry: dict) -> None:
-        token = request.cookies.get(COOKIE)
-        if token:
-            entry["at"] = clock.iso(clock.now())
-            _HISTORY.setdefault(token, []).append(entry)
-            del _HISTORY[token][:-12]
+        pid = request.state.user["id"]
+        entry["at"] = clock.iso(clock.now())
+        _HISTORY.setdefault(pid, []).append(entry)
+        del _HISTORY[pid][:-12]
 
     # ------------------------------------------------------------ settings, decision tree, log
     @app.get("/settings", response_class=HTMLResponse)

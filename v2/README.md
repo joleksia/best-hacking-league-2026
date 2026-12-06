@@ -40,7 +40,7 @@ The portal then runs at http://127.0.0.1:8090.
 python -m pytest -q v2/tests
 ```
 
-The 114 tests need no network and no model: a stand-in model and a stand-in whisper.cpp server are used. They
+The 115 tests need no network and no model: a stand-in model and a stand-in whisper.cpp server are used. They
 cover every branch of the tree, the autopilot, the portal pages in all three languages, the model layer, speech
 and MCP.
 
@@ -114,6 +114,7 @@ Every threshold is editable on **Settings → Decision tree**, and so are the fa
 | `web/` | FastAPI + Jinja2 portal in Polish, English and Ukrainian; one write handler, `POST /do/<tool>` |
 | `mcp_server.py` | the same tools for MCP clients |
 | `seed.py` | demo data |
+| `shelters_warsaw.csv` | 302 PSP refuge points in Warsaw (CC BY 4.0), loaded into an empty database; a layer on the dashboard map |
 
 ## Models and keys (`.env`, same names as v1)
 
@@ -147,4 +148,5 @@ change answers with a warning until the call is repeated with `"force": true`.
   model failover, speech with a voice-note fallback.
 - **Dropped:** certificates, the ACP agent, Russian, and the in-process Python whisper engines (whisper.cpp is
   enough).
+- **Added:** the Warsaw PSP shelters map layer (Warsaw only for now).
 - **Postponed:** PDF reports and trainings.

@@ -51,8 +51,9 @@ def connect(path: str | Path | None = None) -> sqlite3.Connection:
     if not conn.execute("SELECT 1 FROM shelters LIMIT 1").fetchone() and SHELTERS.exists():
         with SHELTERS.open(encoding="utf-8") as f:
             rows = csv.DictReader(line for line in f if not line.startswith("#"))
-            conn.executemany("INSERT OR IGNORE INTO shelters VALUES (?, ?, ?, ?, ?)",
-                             [(r["id"], float(r["lat"]), float(r["lon"]), r["address"], r["availability"]) for r in rows])
+            data = [(r["id"], float(r["lat"]), float(r["lon"]), r["address"], r["availability"]) for r in rows]
+        with tx(conn):       # one transaction, not 302 commits
+            conn.executemany("INSERT OR IGNORE INTO shelters VALUES (?, ?, ?, ?, ?)", data)
     return conn
 
 

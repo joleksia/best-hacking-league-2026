@@ -15,6 +15,7 @@ class FakeModel:
     def __init__(self):
         self.handlers = {}
         self.calls = []
+        self.messages = []
         self.up = True
 
     def kind(self, system):
@@ -29,12 +30,13 @@ class FakeModel:
         if not self.up:
             raise llm.AllModelsDown("down")
         k = self.kind(messages[0]["content"])
-        self.calls.append((k, role, messages[0]["content"], messages[1]["content"]))
+        self.calls.append((k, role, messages[0]["content"], messages[-1]["content"]))
+        self.messages.append(messages)
         h = self.handlers.get(k)
         if h is None and k == "translate":
-            out = {"lines": [f"PL: {x}" for x in json.loads(messages[1]["content"])]}
+            out = {"lines": [f"PL: {x}" for x in json.loads(messages[-1]["content"])]}
         else:
-            out = h(messages[0]["content"], messages[1]["content"])
+            out = h(messages[0]["content"], messages[-1]["content"])
         content = out if isinstance(out, str) else json.dumps(out, ensure_ascii=False)
         return llm.Completion(content, [], f"fake:{role}", 1)
 
@@ -129,6 +131,40 @@ def test_question_is_answered_from_the_state(env):
     assert out["lines"] == ["Marta Nowak (125 %)."]
     system = next(c[2] for c in fake.calls if c[0] == "answer")
     assert "Marta Nowak 125%" in system and "BELOW MINIMUM" in system and "+48" not in system   # no phone numbers
+
+
+def test_answer_speaks_to_the_person_who_asks(env):
+    """Asked by Piotr, the state marks Piotr's own entries (YOU) by id, so the model says "you", not "Piotr is tired"."""
+    conn, ids, fake, person = env
+    fake.handlers["router"] = route(kind="question")
+    fake.handlers["answer"] = lambda s, u: "ok"
+    router.handle(conn, person("piotr"), "who is tired?", "en")
+    system = next(c[2] for c in fake.calls if c[0] == "answer")
+    assert f"You are talking to: Piotr Kamiński (id {ids['piotr']}" in system and "Piotr Kamiński (YOU)" in system
+    assert "Marta Nowak (YOU)" not in system and 'Speak to them as "you"' in system
+    router_system = next(c[2] for c in fake.calls if c[0] == "router")
+    assert f"Piotr Kamiński (id {ids['piotr']}), volunteer" in router_system
+
+
+def test_same_name_is_told_apart_by_id(env):
+    conn, ids, fake, person = env
+    conn.execute("INSERT INTO people(name, phone, role, duty, active) VALUES ('Piotr Kamiński', '+48 500 000 999', 'volunteer', 'on', 1)")
+    fake.handlers["router"] = route(kind="question")
+    fake.handlers["answer"] = lambda s, u: "ok"
+    router.handle(conn, person("piotr"), "who is tired?", "en")
+    system = next(c[2] for c in fake.calls if c[0] == "answer")
+    assert system.count("Piotr Kamiński (YOU)") >= 1 and "Piotr Kamiński 0%" in system   # the namesake is not "you"
+
+
+def test_earlier_exchanges_go_with_the_message(env):
+    conn, ids, fake, person = env
+    fake.handlers["router"] = route(kind="question")
+    fake.handlers["answer"] = lambda s, u: "ok"
+    hist = [{"text": "how is Marta?", "lines": ["Marta is at 125 %."]}]
+    router.handle(conn, person("ewa"), "and Anna?", "en", history=hist)
+    for msgs in fake.messages[:2]:
+        assert [m["role"] for m in msgs] == ["system", "user", "assistant", "user"]
+        assert msgs[1]["content"] == "how is Marta?" and msgs[-1]["content"] == "and Anna?"
 
 
 def test_urgent_report_alerts_and_queues(env):

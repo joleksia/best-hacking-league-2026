@@ -181,9 +181,21 @@ def resolve(conn: sqlite3.Connection, recipe: str, args: dict) -> dict:
 
 
 # ---------------------------------------------------------------- model calls
-def _json(role: str, system: str, user: str) -> dict:
-    c = llm.chat(role, [{"role": "system", "content": system}, {"role": "user", "content": user}], json_mode=True,
-                 temperature=0.1, max_tokens=1500)
+HISTORY_TURNS = 4          # earlier exchanges of the same person sent with a message, so follow-ups make sense
+
+
+def _turns(history: list[dict] | None) -> list[dict]:
+    """The person's own earlier exchanges as chat messages (their text, then what the assistant answered)."""
+    out = []
+    for h in (history or [])[-HISTORY_TURNS:]:
+        out.append({"role": "user", "content": str(h.get("text") or "")[:1000]})
+        out.append({"role": "assistant", "content": "\n".join(map(str, h.get("lines") or []))[:1000] or "(no answer)"})
+    return out
+
+
+def _json(role: str, system: str, user: str, history: list[dict] | None = None) -> dict:
+    c = llm.chat(role, [{"role": "system", "content": system}, *_turns(history), {"role": "user", "content": user}],
+                 json_mode=True, temperature=0.1, max_tokens=1500)
     data = llm.extract_json(c.content)
     if data is None:
         raise llm.LLMError(f"{c.model} did not answer with JSON")
@@ -209,12 +221,15 @@ def translate(conn: sqlite3.Connection, lines: list[str], lang: str) -> list[str
 
 
 def _actor_text(actor: dict) -> str:
-    return f"{actor['name']}, {actor['role']}"
+    """Name, id and role: the id tells two people with the same name apart (state marks the writer the same way)."""
+    return f"{actor['name']} (id {actor['id']}), {actor['role']}"
 
 
 # ---------------------------------------------------------------- the entry point
-def handle(conn: sqlite3.Connection, actor: dict, text: str, lang: str = "pl", force: bool = False) -> dict:
-    """One message from the assistant box. Returns {kind, lines, ...}; 'confirm' when a big change needs force."""
+def handle(conn: sqlite3.Connection, actor: dict, text: str, lang: str = "pl", force: bool = False,
+           history: list[dict] | None = None) -> dict:
+    """One message from the assistant box. Returns {kind, lines, ...}; 'confirm' when a big change needs force.
+    history = this person's earlier exchanges ({text, lines}), oldest first; facts always come fresh from the database."""
     text = (text or "").strip()
     if not text:
         return {"kind": "unclear", "lines": []}
@@ -223,7 +238,7 @@ def handle(conn: sqlite3.Connection, actor: dict, text: str, lang: str = "pl", f
     system = prompt("router", actor=_actor_text(actor), context=context(conn), recipes=catalog("recipe"),
                     atomic=catalog("atomic"))
     try:
-        r = _json("main", system, text)
+        r = _json("main", system, text, history)
     except llm.LLMError as e:
         return {"kind": "no_model", "lines": [_t(lang, "no_model")], "reason": str(e)[:200]}
     lang = r.get("lang") if r.get("lang") in LANG_NAMES else lang
@@ -235,7 +250,7 @@ def handle(conn: sqlite3.Connection, actor: dict, text: str, lang: str = "pl", f
     if kind in ("unclear", "forbidden"):
         return {**base, "lines": [str(r.get("reply") or _t(lang, "unclear"))]}
     if kind == "question":
-        return {**base, "lines": [answer(conn, text, lang)]}
+        return {**base, "lines": [answer(conn, text, lang, actor, history)]}
     if kind == "volunteer_report":
         iid = _member_incident(conn, actor["id"])
         if not iid:
@@ -296,22 +311,26 @@ def _member_incident(conn, person_id: int) -> int | None:
 
 
 # ---------------------------------------------------------------- questions (P5)
-def state(conn: sqlite3.Connection) -> str:
-    """A compact, factual snapshot the answer prompt may use (read tools, no writes)."""
-    out = []
+def state(conn: sqlite3.Connection, me: dict | None = None) -> str:
+    """A compact, factual snapshot the answer prompt may use (read tools, no writes). With `me`, that person's own
+    entries are marked "(YOU)" by id, so the model says "you" to them and never mixes up two people of the same name."""
+    mid = me["id"] if me else None
+    nm = lambda p: p["name"] + (" (YOU)" if p["id"] == mid else "")
+    out = [f"You are talking to: {me['name']} (id {me['id']}, {me['role']}), marked (YOU) below." if me else
+           "Nobody in particular is asking."]
     for inc in rows(conn, "SELECT * FROM incidents WHERE status = 'active'"):
         out.append(f"Project {inc['name']} ({inc['type']}, {inc['location'] or '?'}); victims "
                    f"{json.dumps(info.victim_totals(conn, inc['id']))}")
         for t in rows(conn, "SELECT * FROM tasks WHERE incident_id = ? AND status != 'done'", (inc["id"],)):
             team = rows(conn, "SELECT p.id, p.name FROM assignments a JOIN people p ON p.id = a.person_id "
                               "WHERE a.task_id = ? AND a.ended_at IS NULL", (t["id"],))
-            people = ", ".join(f"{p['name']} {rules.fatigue(conn, p['id'])['pct']}%" for p in team) or "nobody"
+            people = ", ".join(f"{nm(p)} {rules.fatigue(conn, p['id'])['pct']}%" for p in team) or "nobody"
             out.append(f"  task {t['title']} [{t['type']}, {t['status']}, needs {t['headcount']} x {t['skill'] or 'any'}"
                        f"{', until ' + t['expected_end'][11:16] + ' UTC' if t['expected_end'] else ''}]: {people}")
     free = rows(conn, "SELECT p.id, p.name, p.duty, (SELECT group_concat(skill, ', ') FROM person_skills s WHERE "
                       "s.person_id = p.id) AS skills FROM people p WHERE p.active = 1 AND p.role = 'volunteer' AND p.id "
                       "NOT IN (SELECT person_id FROM assignments WHERE ended_at IS NULL)")
-    out.append("Not on a task: " + "; ".join(f"{p['name']} ({p['duty']}, {p['skills'] or 'no skills'}, "
+    out.append("Not on a task: " + "; ".join(f"{nm(p)} ({p['duty']}, {p['skills'] or 'no skills'}, "
                                                 f"{rules.fatigue(conn, p['id'])['pct']}%)" for p in free))
     low = rows(conn, "SELECT i.name, pl.name AS place, s.qty, i.min_level, i.unit FROM stock s JOIN items i ON "
                      "i.id = s.item_id JOIN places pl ON pl.id = s.place_id ORDER BY pl.name")
@@ -323,18 +342,20 @@ def state(conn: sqlite3.Connection) -> str:
     nall = conn.execute("SELECT COUNT(*) FROM shelters").fetchone()[0]
     out.append(f"Official PSP refuge points in Warsaw: {nall} ({n24} open 24 h); shown on the dashboard map.")
     on = rows(conn, "SELECT id, name FROM people WHERE duty = 'on' AND active = 1")
-    ranked = sorted(((rules.fatigue(conn, p["id"])["pct"], p["name"]) for p in on), reverse=True)
+    ranked = sorted(((rules.fatigue(conn, p["id"])["pct"], nm(p)) for p in on), reverse=True)
     out.append("On duty by fatigue, highest first: " + "; ".join(f"{n} {pct}%" for pct, n in ranked))
     pending = conn.execute("SELECT COUNT(*) FROM approvals WHERE status = 'pending'").fetchone()[0]
     out.append(f"Approvals waiting: {pending}. Mode: {approvals.autonomy(conn)}.")
     return "\n".join(out)
 
 
-def answer(conn: sqlite3.Connection, question: str, lang: str) -> str:
+def answer(conn: sqlite3.Connection, question: str, lang: str, actor: dict | None = None,
+           history: list[dict] | None = None) -> str:
     system = prompt("answer", lang_name=LANG_NAMES.get(lang, lang), now=clock.iso(clock.now()) + " UTC",
-                    state=state(conn))
+                    state=state(conn, actor))
     try:
-        c = llm.chat("main", [{"role": "system", "content": system}, {"role": "user", "content": question}],
+        c = llm.chat("main", [{"role": "system", "content": system}, *_turns(history),
+                              {"role": "user", "content": question}],
                      temperature=0.2, max_tokens=800)
     except llm.LLMError:
         return _t(lang, "no_model")
