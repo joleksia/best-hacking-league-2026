@@ -239,21 +239,27 @@ def _me_ctx(conn, user: dict) -> dict:
 
 
 @app.get("/", response_class=HTMLResponse)
-def dashboard(request: Request, user=Depends(current_user), conn=Depends(get_conn)):
+def dashboard(request: Request, project: str = "", user=Depends(current_user), conn=Depends(get_conn)):
     if not ppl.is_supervisor(user):
         return render(request, "me.html", _me_ctx(conn, user), user, conn)
-    pid = prj.default_project_id(conn)
-    sites = prj.sites(conn, pid, open_only=True)
+    active = prj.projects(conn, "active")
+    pid = int(project) if project.isdigit() and any(p["id"] == int(project) for p in active) else None
+    shown = [p for p in active if pid is None or p["id"] == pid]
+    shown_ids = {p["id"] for p in shown}
+    sites = [s for s in prj.sites(conn, pid, open_only=True) if s["project_id"] in shown_ids]
     for s in sites:
         s["forecast"] = inv.forecast_site(conn, s["id"])[:3]
-        s["generators"] = [a for a in inv.assets(conn, pid) if a["location_kind"] == "site" and a["location_id"] == s["id"]
-                           and a["fuel_now"] is not None]
+        s["generators"] = [a for a in inv.assets(conn, s["project_id"]) if a["location_kind"] == "site"
+                           and a["location_id"] == s["id"] and a["fuel_now"] is not None]
+    points = [{"name": s["name"], "project": s["project_name"], "lat": s["lat"], "lon": s["lon"],
+               "occ": s["occupancy"], "cap": s["capacity"], "fill": s["fill_pct"], "project_id": s["project_id"]}
+              for s in sites if s["lat"] is not None and s["lon"] is not None]
     alerts = situation.alerts(conn, pid)
-    ctx = {"project": prj.project(conn, pid) if pid else None, "counts": situation.counts(conn, pid),
+    ctx = {"project": prj.project(conn, pid) if pid else None, "active_projects": active, "shown_projects": shown,
+           "counts": situation.counts(conn, pid),
            "alerts": [{**a, "text": situation.render(a, user["ui_lang"])} for a in alerts], "sites": sites,
-           "board": fat.board(conn)[:8], "pending": proposals.listing(conn, status="pending", limit=8),
-           "recent": logbook.entries(conn, pid, limit=10), "lan": [f"http://{ip}:{config.PORT}" for ip in _lan_ips()],
-           "autopilot_last": db.get_setting(conn, "autopilot_last", "")}
+           "points": points, "board": fat.board(conn)[:5], "pending": proposals.listing(conn, status="pending", limit=6),
+           "recent": logbook.entries(conn, pid, limit=10), "autopilot_last": db.get_setting(conn, "autopilot_last", "")}
     return render(request, "dashboard.html", ctx, user, conn)
 
 
@@ -983,7 +989,8 @@ def settings_page(request: Request, doctor: int = 0, user=Depends(supervisor_use
         "autopilot_last": db.get_setting(conn, "autopilot_last", ""), "shelters": shl.info(conn),
         "stt": speech.status(conn),
         "chain": logbook.verify_chain(conn), "backups": sorted(config.BACKUP_DIR.glob("*.db"))[-5:]
-        if config.BACKUP_DIR.exists() else [], "interval": config.AUTOPILOT_INTERVAL_S}, user, conn)
+        if config.BACKUP_DIR.exists() else [], "interval": config.AUTOPILOT_INTERVAL_S,
+        "lan": [f"http://{ip}:{config.PORT}" for ip in _lan_ips()]}, user, conn)
 
 
 @app.post("/settings")
