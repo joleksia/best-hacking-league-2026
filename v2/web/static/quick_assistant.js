@@ -94,7 +94,12 @@
           throw new Error(T.old && T.old !== 'qa_old_server' ? T.old :
             'The server is running older code: stop it (make stop) and start it again (make).');
         }
-        return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || r.status); return d; });
+        return r.text().then(function (body) {
+          var d = null;
+          try { d = JSON.parse(body); } catch (e) { /* an HTML error page */ }
+          if (!r.ok || !d) throw new Error((d && d.error) || ('HTTP ' + r.status + (r.status >= 500 ? ' (server error: see the terminal running make)' : '')));
+          return d;
+        });
       })
       .then(function (d) { thinking.remove(); answer(d); })
       .catch(function (e) { thinking.remove(); add('assistant', '⚠ ' + T.error + ': ' + e.message); })

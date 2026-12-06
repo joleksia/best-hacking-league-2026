@@ -8,3 +8,4 @@ from v2 import db
 @pytest.fixture(autouse=True)
 def _small_shelter_file(monkeypatch):
     monkeypatch.setattr(db, "SHELTERS", db.SHELTERS_FALLBACK)
+    monkeypatch.setenv("LACZNIK_NET_CHECK", "0")            # no real network probes in tests (test_offline.py fakes them)

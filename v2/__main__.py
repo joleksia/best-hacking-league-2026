@@ -90,6 +90,21 @@ def cmd_doctor(a: argparse.Namespace) -> int:
             if role == "main" and e.get("result") == "ok":
                 main_ok = True
     print()
+    print("  [real chat request: the router prompt, each main model]")
+    try:
+        from . import db
+        from .ai import router
+        conn = db.connect(db.DATA_DIR / "lacznik.db")
+        sup = conn.execute("SELECT * FROM people WHERE role = 'supervisor' AND active = 1 ORDER BY id LIMIT 1").fetchone()
+        if sup:
+            for r in router.selftest(conn, dict(sup)):
+                lat = f", {r['latency_ms']} ms" if r.get("latency_ms") else ""
+                print(f"    {r['model']}: {r['result']}{lat}  (prompt ≈ {r['prompt_tokens_est']} tokens)")
+                if r["model"].startswith("ollama:") and not r["result"].startswith("ok"):
+                    print("      → a local model may need a longer context: OLLAMA_CONTEXT_LENGTH=16384 (see README)")
+    except Exception as e:  # never let the check itself break doctor
+        print(f"    could not run: {e}")
+    print()
     print("  [speech]")
     for tier, label, _fn in speech.engines(cloud_off=False):
         extra = f" → {_probe_url(label.split(' ', 1)[1])}" if label.startswith("whisper.cpp ") else ""

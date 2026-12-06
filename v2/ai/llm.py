@@ -18,10 +18,12 @@ from __future__ import annotations
 import json
 import os
 import re
+import socket
 import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 
@@ -168,7 +170,7 @@ _force_offline = False
 
 
 def set_force_offline(value: bool) -> None:
-    """Simulate a cloud outage (demo switch): cloud providers are treated as unreachable."""
+    """Treat every cloud provider as unreachable (used by tests; the demo pulls the real network cable)."""
     global _force_offline
     _force_offline = value
 
@@ -177,14 +179,62 @@ def force_offline() -> bool:
     return _force_offline
 
 
-def sync_cloud_switch(conn: Any) -> None:
-    """The 'no cloud' switch is stored in the database (setting cloud_off), so the web app, the IDE agent and
-    the autopilot all see it. Cloud models are then skipped; local models (Ollama) still answer."""
-    try:
-        row = conn.execute("SELECT value FROM settings WHERE key = 'cloud_off'").fetchone()
-        set_force_offline(bool(row) and row[0] == "1")
-    except Exception:  # settings table missing in an empty database: leave the switch as it is
-        pass
+# ---------------------------------------------------------------- is the Internet there?
+NET_EVERY_S = 10.0
+_net: dict[str, Any] = {"ok": True, "at": 0.0, "thread": None}
+
+
+def _cloud_hosts() -> list[tuple[str, int]]:
+    hosts = set()
+    for role in ROLES:
+        for s in chain(role):
+            u = urlparse(s.base_url or "")
+            if not s.local and u.hostname:
+                hosts.add((u.hostname, u.port or (443 if u.scheme == "https" else 80)))
+    return sorted(hosts)
+
+
+def _probe_net() -> bool:
+    """One TCP connect (1.5 s at most) to a cloud provider: works also when the OS still has the name cached."""
+    hosts = _cloud_hosts()
+    if not hosts:
+        return True
+    for host, port in hosts:
+        try:
+            with socket.create_connection((host, port), timeout=1.5):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def _net_loop() -> None:
+    while True:
+        time.sleep(NET_EVERY_S)
+        _net.update(ok=_probe_net(), at=time.time())
+
+
+def online() -> bool:
+    """Is the Internet reachable? Checked in the background every 10 s, so a request never waits for it. Unplug the
+    network and within ~10 s every cloud model shows as offline, the badge says local, and requests go straight to
+    the local model without a failed cloud call first. LACZNIK_NET_CHECK=0 turns the check off (tests)."""
+    if os.environ.get("LACZNIK_NET_CHECK", "1") == "0":
+        return True
+    if _net["thread"] is None:
+        _net.update(ok=_probe_net(), at=time.time())
+        _net["thread"] = threading.Thread(target=_net_loop, daemon=True, name="net-check")
+        _net["thread"].start()
+    return bool(_net["ok"])
+
+
+def describe_error(e: BaseException) -> str:
+    """A short, human reason for a failed call (no stack-trace wording in the UI)."""
+    if isinstance(e, httpx.ConnectError) or "nodename nor servname" in str(e) or "Name or service not known" in str(e) \
+            or "Temporary failure in name resolution" in str(e):
+        return "offline: cannot reach the server (no internet?)"
+    if isinstance(e, httpx.TimeoutException):
+        return "timeout: the server did not answer in time"
+    return str(e)
 
 
 def _mark(spec: ModelSpec, ok: bool, *, error: str = "", latency_ms: int = 0, cooldown: float = 0) -> None:
@@ -199,7 +249,7 @@ def _mark(spec: ModelSpec, ok: bool, *, error: str = "", latency_ms: int = 0, co
 def _usable(spec: ModelSpec) -> bool:
     if not spec.configured:
         return False
-    if _force_offline and not spec.local:
+    if not spec.local and (_force_offline or not online()):
         return False
     return _down_until.get(spec.label, 0) <= time.time()
 
@@ -244,8 +294,8 @@ def unavailable_reason(role: str) -> str:
         if not s.configured:
             need = PROVIDERS[s.provider].get("key_env") or PROVIDERS[s.provider].get("base_env") or "base URL"
             parts.append(f"{s.label}: {need} not set")
-        elif _force_offline and not s.local:
-            parts.append(f"{s.label}: offline switch is on")
+        elif not s.local and (_force_offline or not online()):
+            parts.append(f"{s.label}: offline (no internet)")
         elif _down_until.get(s.label, 0) > time.time():
             err = (_last.get(s.label) or {}).get("error") or "failed recently"
             parts.append(f"{s.label}: {err[:140]}")
@@ -256,8 +306,9 @@ def status() -> dict:
     out = {}
     for role in ROLES:
         out[role] = [{"model": s.label, "configured": s.configured, "local": s.local, "fallback": s.fallback,
-                      "usable": _usable(s), "last": _last.get(s.label)} for s in chain(role)]
-    out["force_offline"] = _force_offline
+                      "usable": _usable(s), "offline": not s.local and (_force_offline or not online()),
+                      "last": _last.get(s.label)} for s in chain(role)]
+    out["online"] = online()
     return out
 
 
@@ -399,14 +450,19 @@ def chat(role: str, messages: list[dict], tools: list[dict] | None = None, json_
         try:
             c = call(spec, messages, tools, json_mode, temperature, max_tokens)
         except httpx.TimeoutException as e:
-            _mark(spec, False, error=f"timeout: {e}", cooldown=60)
+            _mark(spec, False, error=describe_error(e), cooldown=60)
             errors.append(f"{spec.label}: timeout")
         except httpx.TransportError as e:  # DNS, refused, no network
-            _mark(spec, False, error=f"network: {e}", cooldown=60)
-            errors.append(f"{spec.label}: network")
+            _mark(spec, False, error=describe_error(e), cooldown=60)
+            errors.append(f"{spec.label}: {describe_error(e)}")
         except LLMError as e:
             msg = str(e)
-            cooldown = 300 if any(f"HTTP {c}" in msg for c in (401, 403, 404)) else 30
+            if any(f"HTTP {c}" in msg for c in (400, 422)):
+                # the provider rejected THIS request (content filter, bad input): the model is fine for everyone else,
+                # so no cool-down; this request moves on to the next model
+                cooldown = 0
+            else:
+                cooldown = 300 if any(f"HTTP {c}" in msg for c in (401, 403, 404)) else 30
             _mark(spec, False, error=msg, cooldown=cooldown)
             errors.append(f"{spec.label}: {msg[:120]}")
         else:
@@ -449,6 +505,8 @@ def doctor() -> dict:
                 entry["result"] = "missing API key or base URL"
             elif spec.label in seen:
                 entry["result"] = "checked above"
+            elif not spec.local and not online():
+                entry["result"] = "offline: no internet connection"
             else:
                 seen.add(spec.label)
                 try:
@@ -458,6 +516,7 @@ def doctor() -> dict:
                                   "tool_calling": ok, "latency_ms": c.latency_ms})
                     _mark(spec, True, latency_ms=c.latency_ms)
                 except Exception as e:  # report every failure kind
-                    entry["result"] = f"error: {e}"[:300]
+                    why = describe_error(e)
+                    entry["result"] = (why if why.startswith(("offline", "timeout")) else f"error: {why}")[:300]
             report[role].append(entry)
     return report

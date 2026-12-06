@@ -33,7 +33,6 @@ DEFAULT_SETTINGS = {
     "autopilot_every_min": "5",
     "autonomy": "autopilot",
     "preset": "default",
-    "cloud_off": "0",
     "big_release_share": "0.7",
     "big_assign_hours": "12",
     "crisis_min_share": "0.3",

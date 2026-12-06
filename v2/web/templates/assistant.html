@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}{{ _('nav_assistant') }}{% endblock %}
 {% block content %}
-<h1>{{ _('nav_assistant') }}</h1>
+<div class="dash-head"><h1>{{ _('nav_assistant') }}</h1>
+{% if history %}<form method="post" action="/assistant/clear" class="inline"><button class="btn sec sm" title="{{ _('chat_clear_hint') }}">↺ {{ _('chat_clear') }}</button></form>{% endif %}</div>
 <p class="muted">{{ _('assistant_hint') }}</p>
 {% if not ready %}<div class="flash warn">{{ _('assistant_no_model') }}</div>{% endif %}
 <div class="chat card">
@@ -15,7 +16,7 @@
         <input type="hidden" name="recipe" value="{{ h.recipe }}"><input type="hidden" name="args" value="{{ h.args|tojson|forceescape }}">
         <button class="btn danger sm">{{ _('btn_force') }}</button></form>
       {% elif h.kind == 'plan_queued' %}<a class="btn sm sec" href="/approvals" style="margin-top:.4rem">{{ _('nav_approvals') }} →</a>{% endif %}
-      <div class="meta">{{ _('ak_' ~ h.kind) }}{% if h.model %} · {{ h.model }}{% endif %}{% if h.english and h.lang != 'en' %} · “{{ h.english }}”{% endif %}</div>
+      <div class="meta">{{ _('ak_' ~ h.kind) }}{% if h.model %} · {{ h.model }}{% endif %}{% if h.english and h.lang != 'en' %} · “{{ h.english }}”{% endif %}{% if h.reason and is_supervisor %} · <span class="mono">{{ h.reason }}</span>{% endif %}</div>
     </div>
     {% else %}<div class="empty">{{ _('assistant_examples') }}</div>{% endfor %}
   </div>

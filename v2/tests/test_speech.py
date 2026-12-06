@@ -58,7 +58,8 @@ def test_chain_is_cloud_then_whisper_cpp(env, monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "k")
     monkeypatch.setenv("STT_WHISPERCPP_URL", "http://127.0.0.1:8080")
     assert [e["tier"] for e in speech.status(conn)] == ["cloud", "local", "voice_note"]
-    db.set_rule(conn, "cloud_off", "1")                     # outage switch: no cloud
+    from v2.ai import llm
+    monkeypatch.setattr(llm, "online", lambda: False)        # network cable out: no cloud speech
     assert [e["tier"] for e in speech.status(conn)] == ["local", "voice_note"]
 
 

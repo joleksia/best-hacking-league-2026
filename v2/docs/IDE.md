@@ -33,8 +33,7 @@ environment. It acts as the supervisor in `LACZNIK_ACP_USER` (name or id), by de
 - A plan that waits in Approvals → the IDE asks **Zatwierdź / Odrzuć** (Approve / Reject).
 
 Slash commands (no model needed): `/status` (situation), `/approvals` (decide waiting items one by one),
-`/autopilot` (one cycle), `/report` (cited summary + PDF + CSV into `v2/data/reports/`), `/verify` (log chain), `/offline on|off` (simulate a cloud outage; Ollama if running,
-otherwise forms), `/lang pl|en|uk`, `/help`.
+`/autopilot` (one cycle), `/report` (cited summary + PDF + CSV into `v2/data/reports/`), `/verify` (log chain), `/lang pl|en|uk`, `/help`.
 
 ## Troubleshooting
 

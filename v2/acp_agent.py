@@ -11,7 +11,7 @@ the first supervisor). The IDE shows:
 - a permission request for a big change (Force / Cancel) and for a plan waiting in Approvals (Approve / Reject).
 stdout carries only protocol messages; logs go to stderr.
 
-Slash commands (no model needed): /status /approvals /autopilot /report /verify /offline on|off /lang pl|en|uk /help
+Slash commands (no model needed): /status /approvals /autopilot /report /verify /lang pl|en|uk /help
 """
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ from acp.schema import (AgentCapabilities, AgentMessageChunk, AgentPlanUpdate, C
                         ToolCallProgress, ToolCallStart, ToolCallUpdate)
 
 from . import approvals, autopilot, db
-from .ai import llm, router
+from .ai import router
 from .tools import REGISTRY, ToolError, verify_log
 from .tools.base import row
 
@@ -46,12 +46,12 @@ HELP = {
     "pl": "Napisz polecenie lub pytanie (np. „kto jest najbardziej zmęczony?”, „zwolnij Martę”). Komendy: /status "
           "(sytuacja), /approvals (decyzje do podjęcia), /autopilot (jeden cykl), /report (PDF + CSV z podsumowaniem), "
           "/verify (łańcuch dziennika), "
-          "/offline on|off (symulacja braku chmury), /lang pl|en|uk.",
+          "/lang pl|en|uk.",
     "en": "Write a command or a question (e.g. \"who is most tired?\", \"release Marta\"). Commands: /status, "
           "/approvals, /autopilot (one cycle), /report (PDF + CSV with a cited summary), /verify (log chain), "
-          "/offline on|off (simulate a cloud outage), "
+
           "/lang pl|en|uk.",
-    "uk": "Напишіть команду або питання. Команди: /status, /approvals, /autopilot, /report, /verify, /offline on|off, "
+    "uk": "Напишіть команду або питання. Команди: /status, /approvals, /autopilot, /report, /verify, "
           "/lang pl|en|uk.",
 }
 LABELS = {
@@ -76,7 +76,7 @@ def ensure_database() -> None:
     try:
         if not conn.execute("SELECT COUNT(*) FROM people").fetchone()[0]:
             from . import seed
-            seed.seed(conn)
+            seed.seed(conn, showcase=os.environ.get("LACZNIK_V2_SHOWCASE", "1") != "0")
             log.info("empty database: demo data loaded")
     finally:
         conn.close()
@@ -304,12 +304,6 @@ class LacznikAgent(Agent):
             r = await self._in_thread(verify_log)
             await self._say(sid, f"log chain intact ({r['checked']} entries)" if r["ok"] else
                             f"LOG CHAIN BROKEN at entry #{r['first_bad_id']}")
-        elif cmd == "/offline":
-            on = arg in ("on", "1", "true", "tak")
-            await self._in_thread(lambda c: db.set_rule(c, "cloud_off", "1" if on else "0"))
-            llm.set_force_offline(on)
-            await self._say(sid, "AI: " + ("cloud cut off: local model (Ollama) if running, otherwise forms" if on
-                                           else "cloud restored"))
         elif cmd == "/lang" and arg in LANGS:
             sess["lang"] = arg
             await self._say(sid, f"Language: {arg}")

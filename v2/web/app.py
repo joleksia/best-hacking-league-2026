@@ -126,8 +126,6 @@ def _render(request: Request, name: str, ctx: dict, status: int = 200) -> HTMLRe
     if user:
         base["pending_count"] = conn.execute("SELECT COUNT(*) FROM approvals WHERE status = 'pending'").fetchone()[0]
         base["autonomy"] = approvals.autonomy(conn)
-        base["cloud_off"] = db.rule(conn, "cloud_off") == 1
-        llm.sync_cloud_switch(conn)
         base["ai_mode"] = llm.mode("main")             # the badge says what really answers, not just the switch
         base["alerts_open"] = conn.execute("SELECT COUNT(*) FROM alerts WHERE closed_at IS NULL").fetchone()[0]
     resp = templates.TemplateResponse(request, name, {**base, **ctx}, status_code=status)
@@ -667,12 +665,14 @@ def _routes(app: FastAPI) -> None:
             _remember(request, {"text": text, **out})
         return RedirectResponse("/assistant", 303)
 
-    def _public(entry: dict, lang: str) -> dict:
+    def _public(entry: dict, lang: str, supervisor: bool = False) -> dict:
         """One exchange as JSON for the floating assistant (same fields the Assistant page shows)."""
         keep = ("text", "kind", "lines", "recipe", "args", "model", "english", "lang", "at")
         out = {k: entry.get(k) for k in keep if entry.get(k) is not None}
         out["lines"] = [str(x) for x in entry.get("lines") or []]
         meta = i18n.t(lang, "ak_" + str(entry.get("kind")))
+        if entry.get("reason") and supervisor:
+            meta += f" · {entry['reason']}"
         if entry.get("english") and entry.get("lang") not in (None, "en"):
             meta += f" · “{entry['english']}”"
         out["label"] = meta
@@ -681,7 +681,8 @@ def _routes(app: FastAPI) -> None:
     @app.get("/api/assistant")
     def api_assistant_history(request: Request):
         lang = _lang(request)
-        return {"messages": [_public(h, lang) for h in _HISTORY.get(request.state.user["id"], [])]}
+        sup = request.state.user["role"] == "supervisor"
+        return {"messages": [_public(h, lang, sup) for h in _HISTORY.get(request.state.user["id"], [])]}
 
     @app.post("/api/assistant")
     async def api_assistant_send(request: Request):
@@ -698,7 +699,13 @@ def _routes(app: FastAPI) -> None:
         out = ai_router.handle(conn, user, text, lang, history=_HISTORY.get(user["id"], []))
         entry = {"text": text, **out}
         _remember(request, entry)
-        return _public(entry, lang)
+        return _public(entry, lang, user["role"] == "supervisor")
+
+    @app.post("/assistant/clear")
+    def assistant_clear(request: Request):
+        """Forget this person's conversation (the model starts fresh; the log keeps everything)."""
+        _HISTORY.pop(request.state.user["id"], None)
+        return RedirectResponse("/assistant", 303)
 
     @app.post("/assistant/force")
     async def assistant_force(request: Request):
@@ -801,9 +808,8 @@ def _routes(app: FastAPI) -> None:
         import httpx
         from .. import config
         conn = request.state.conn
-        llm.sync_cloud_switch(conn)
         stt = []
-        for tier, label, _fn in speech.engines(db.rule(conn, "cloud_off") == 1):
+        for tier, label, _fn in speech.engines(cloud_off=False):
             if label.startswith("whisper.cpp "):
                 try:
                     with httpx.Client(timeout=2.0) as c:
@@ -811,15 +817,17 @@ def _routes(app: FastAPI) -> None:
                 except httpx.HTTPError:
                     ok = False
                 stt.append({"engine": label, "result": "ok" if ok else "not reachable"})
+            elif not llm.online():
+                stt.append({"engine": label, "result": "offline: no internet connection"})
             else:
                 stt.append({"engine": label, "result": "key set" if os.environ.get("OPENROUTER_API_KEY") else "no key"})
         app.state.last_test = {"at": _lt(clock.iso(clock.now()), "%H:%M:%S"), "models": llm.doctor(), "stt": stt,
-                               "env": list(config.loaded)}
+                               "env": list(config.loaded), "router": ai_router.selftest(conn, request.state.user)}
         return RedirectResponse("/settings#models", 303)
 
     @app.post("/settings/switch")
     async def settings_switch(request: Request):
-        """Autonomy mode and the cloud outage simulation (both logged)."""
+        """Autonomy mode (logged). Offline is detected, not switched: unplug the network to show it."""
         if (r := sup_only(request)):
             return r
         conn = request.state.conn
@@ -829,10 +837,6 @@ def _routes(app: FastAPI) -> None:
             with db.tx(conn):
                 if form.get("autonomy"):
                     settings_tree.set_values(conn, request.state.user, {"autonomy": form.get("autonomy")})
-                if form.get("cloud_off") in ("0", "1"):
-                    db.set_rule(conn, "cloud_off", form.get("cloud_off"))
-                    log(conn, request.state.user, "settings", "Cloud outage simulation " +
-                        ("on: AI runs on the local model" if form.get("cloud_off") == "1" else "off"))
         except ToolError as e:
             return _flash(RedirectResponse(_back(request, "/settings"), 303), "err", str(e))
         return _flash(RedirectResponse(_back(request, "/settings"), 303), "ok", i18n.t(_lang(request), "saved"))

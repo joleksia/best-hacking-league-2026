@@ -280,7 +280,7 @@ max continuous ≤ max 24 h.
 `max_hours_24h` 12 · `max_continuous_h` 8 · `break_min_h` 1 · `min_rest_h` 1 · `fatigue_warn` 80 · `assign_max` 90 ·
 `fatigue_release` 100 · `self_report` on · `exhausted_share` 0.5 · `task_grace_min` 30 · `taper_step_min` 30 ·
 `completion_every_h` 12 · `autopilot_every_min` 5 · `autonomy` autopilot|assisted|manual · `preset` default ·
-`cloud_off` 0 · `big_release_share` 0.7 · `big_assign_hours` 12 · `crisis_min_share` 0.3 · `crisis_rotation_h` 2.
+`big_release_share` 0.7 · `big_assign_hours` 12 · `crisis_min_share` 0.3 · `crisis_rotation_h` 2.
 
 ## 10a. Editable decision tree in Settings (Jakub, 6 Dec)
 
